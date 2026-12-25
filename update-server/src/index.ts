@@ -159,8 +159,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "1.5.0");
-  const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-25";
+  const version = escapeHtml(manifest?.version ?? "1.6.0");
+  const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
   const downloadUrl = escapeHtml(frdFile?.url ?? `${origin}/v1/download/v${version}/FRD.exe`);
   const sha256 = escapeHtml((frdFile?.sha256 ?? "").toUpperCase());
@@ -176,7 +176,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>FRD Engine ${version} — Windows x64</title>
-  <meta name="description" content="FRD Engine — 64-bit Windows launcher and configuration frontend for VODKA 0.9.0 with Arabic/English UI and RSA-3072 signed updates." />
+  <meta name="description" content="FRD Engine — 64-bit Windows launcher and runtime control center with automatic hardware tuning, Arabic/English UI, and RSA-3072 signed updates." />
   <link rel="icon" type="image/png" href="${rawBase}/icon.png" />
   <style>
     :root{
@@ -330,15 +330,15 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
       <div>
         <div class="ver-line">
           <span class="ver-dot"></span>
-          <span>Release v${version} &middot; VODKA 0.9.0 Core &middot; Windows x64</span>
+          <span>Release v${version} &middot; FRD Core x64 &middot; Smart Device Auto-Tuner</span>
         </div>
         <h1 data-ar>FRD Engine — إصدار فاي ستي</h1>
         <h1 data-en>FRD Engine — Vice Edition</h1>
         <p class="desc" data-ar>
-          تطبيق سطح مكتب أصلي لنظام ويندوز 64-بت لإدارة وتشغيل نواة التوافق VODKA 0.9.0، مزوّد بواجهة ثنائية اللغة (عربي / إنجليزي)، بروفايلات أداء جاهزة لـ DLSS 4 و Frame Generation، ونظام تحديث رسمي مغلق وموقّع رقمياً بـ RSA-3072.
+          مركز تحكم وتشغيل أصلي لنظام ويندوز 64-بت يتعرّف تلقائياً على كرت الشاشة والذاكرة والمعالج وتردد الشاشة ليمنح كل جهاز أفضل سلاسة ودقة، مع قائمة FRD جانبية داخل اللعبة، واجهة ثنائية اللغة (عربي / إنجليزي)، وتحديثات رسمية مقفلة وموقّعة بـ RSA-3072.
         </p>
         <p class="desc" data-en>
-          Native 64-bit Windows frontend for the VODKA 0.9.0 runtime. Features instant Arabic/English UI switching, pre-tuned DLSS 4 &amp; Frame Generation profiles, SHA-256 runtime verification, and a locked RSA-3072 signed update channel.
+          Native 64-bit Windows control center with automatic GPU, VRAM, CPU, and refresh-rate profiling for optimal smoothness and resolution on every PC, built-in FRD in-game side menu, instant Arabic/English UI, and RSA-3072 signed updates.
         </p>
 
         <div class="actions">
@@ -352,7 +352,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         </div>
 
         <div class="build-box">
-          <div class="build-row"><span>Version</span><span>${version} (VODKA 0.9.0)</span></div>
+          <div class="build-row"><span>Version</span><span>${version} (FRD Core x64)</span></div>
+          <div class="build-row"><span>Hardware Tuning</span><span>Auto GPU / VRAM / Refresh-Rate</span></div>
           <div class="build-row"><span>Published</span><span>${publishedDate}</span></div>
           <div class="build-row"><span>Binary Size</span><span>${fileSize}</span></div>
           <div class="build-row"><span>Signing Key</span><span>RSA-3072 (${keyId})</span></div>
@@ -388,8 +389,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <img id="img-home-en" class="hidden" src="${rawBase}/home-en.png" alt="FRD Home English" loading="lazy" />
         <img id="img-graphics" class="hidden" src="${rawBase}/graphics.png" alt="FRD Graphics" loading="lazy" />
         <img id="img-updates" class="hidden" src="${rawBase}/updates.png" alt="FRD Locked Updates" loading="lazy" />
-        <p class="caption" data-ar>تبديل فوري بين العربية والإنجليزية من الشريط العلوي، مع واجهة تحديثات مغلقة ضد تغيير الروابط أو العبث.</p>
-        <p class="caption" data-en>Instant Arabic/English toggle in the title bar, with a hard-pinned update channel and locked configuration inputs.</p>
+        <p class="caption" data-ar>تعرّف ذكي على عتاد كل جهاز لضبط الدقة والسلاسة تلقائياً، تبديل فوري بين العربية والإنجليزية، وواجهة تحديثات مغلقة ضد العبث.</p>
+        <p class="caption" data-en>Automatic per-device smoothness &amp; resolution tuning, instant Arabic/English toggle, and a hard-pinned update channel.</p>
       </div>
     </section>
 
@@ -402,11 +403,11 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <div class="spec-box">
           <div class="spec-head"><span data-ar>المحرك والرسوميات</span><span data-en>Runtime &amp; Graphics</span></div>
           <table>
-            <tr><td class="k">Core Runtime</td><td class="v">VODKA 0.9.0 (64-bit Xbox Series layer)</td></tr>
+            <tr><td class="k">Core Runtime</td><td class="v">FRD-Core x64 (Direct3D 12 compatibility runtime)</td></tr>
+            <tr><td class="k">Auto Device Tuner</td><td class="v">RTX 50/40/30/20, GTX, Radeon RX, Intel Arc &amp; iGPU (60–240Hz+)</td></tr>
             <tr><td class="k">Direct3D</td><td class="v">Agility SDK 1.620.2 (SM 6.6 + Enhanced Barriers)</td></tr>
-            <tr><td class="k">Upscaling &amp; FG</td><td class="v">DLSS 310.9.16 (Preset K) + Streamline 2.14.16 (2x–4x)</td></tr>
-            <tr><td class="k">Frame Pacing</td><td class="v">Smooth Frame Pacer + High-Res Waitable Timer</td></tr>
-            <tr><td class="k">Localization</td><td class="v">Bilingual Native WPF (Arabic RTL + English LTR)</td></tr>
+            <tr><td class="k">Upscaling &amp; FG</td><td class="v">DLSS 4 (Preset K, 2x–4x), FSR &amp; XeSS auto-matched to GPU</td></tr>
+            <tr><td class="k">In-Game Menu</td><td class="v">FRD Live Side Menu (F10) + FRD Performance HUD (F9)</td></tr>
           </table>
         </div>
         <div class="spec-box">

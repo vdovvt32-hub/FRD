@@ -18,12 +18,12 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("FRD Engine")]
-[assembly: AssemblyDescription("FRD Engine — Bilingual Control Center & Signed Updater")]
+[assembly: AssemblyDescription("FRD Engine — Smart Hardware Auto-Tuner, Bilingual Control Center & Signed Updater")]
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace FrdApp
 {
@@ -47,12 +47,13 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "1.5.0";
+        public const string AppVersion = "1.6.0";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
 
         private FrdConfig _cfg;
+        private DeviceSpec _device;
         private Process _activeProcess;
         private bool _displaySwitched;
         private FrdNative.DEVMODEW _originalDisplay;
@@ -61,6 +62,7 @@ namespace FrdApp
         private bool? _lastUpdateAvail;
         private UpdateManifest _pendingUpdate;
         private int _selectedTabIndex;
+        private bool _screenshotMode;
         private string _consoleHistory = "";
 
         // Shell
@@ -104,7 +106,7 @@ namespace FrdApp
         // Graphics
         private ComboBox _cmbUpscaler, _cmbUpscalerMode, _cmbDlssPreset, _cmbFrameRate, _cmbFrameGen, _cmbFrameGenerator, _cmbReflex;
         private CheckBox _chkFrameWarp, _chkRayRecon;
-        private ComboBox _cmbBvh, _cmbSmallCull, _cmbLodScale, _cmbDrawScale, _cmbCrowd, _cmbTraffic;
+        private ComboBox _cmbTextureDetail, _cmbBvh, _cmbSmallCull, _cmbLodScale, _cmbDrawScale, _cmbCrowd, _cmbTraffic;
         private ComboBox _cmbSubrender, _cmbThinThreads, _cmbDstorageGb;
         private CheckBox _chkMotionBlur, _chkHeatHaze, _chkPerfOverlay, _chkFramePacing, _chkRainFix;
 
@@ -178,6 +180,7 @@ namespace FrdApp
         public FrdMainWindow()
         {
             Resources.MergedDictionaries.Add(FrdTheme.Load());
+            _device = FrdHardware.ProbeSystem();
             _cfg = FrdStorage.Load();
             FrdNative.PinHighPerfGpu();
 
@@ -609,11 +612,11 @@ namespace FrdApp
             DockPanel.SetDock(sideBottom, Dock.Bottom);
             Border sysCard = new Border { Background = BgCard, BorderBrush = BorderSubtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(13, 10, 13, 10), Margin = new Thickness(0, 0, 0, 10) };
             StackPanel sysSp = new StackPanel();
-            sysSp.Children.Add(new TextBlock { Text = T("عتاد الجهاز", "DETECTED HARDWARE"), FontSize = 10.5, Foreground = VicePink, FontWeight = FontWeights.Bold });
-            bool dual;
-            string gpuFull = FrdNative.GetGpuSummary(out dual);
-            sysSp.Children.Add(new TextBlock { Text = ShortCpu(FrdNative.GetCpuName()), FontSize = 12, Foreground = TextPrimary, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left });
-            sysSp.Children.Add(new TextBlock { Text = SplitFirst(gpuFull), FontSize = 12, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left });
+            if (_device == null) _device = FrdHardware.ProbeSystem();
+            sysSp.Children.Add(new TextBlock { Text = _device.GetTierLabel(IsAr), FontSize = 10.5, Foreground = VicePink, FontWeight = FontWeights.Bold });
+            sysSp.Children.Add(new TextBlock { Text = ShortCpu(_device.CpuName), FontSize = 12, Foreground = TextPrimary, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left });
+            string gpuShort = SplitFirst(_device.GpuSummary) + (_device.VramGb > 0 ? (" • " + _device.VramGb + "GB") : "");
+            sysSp.Children.Add(new TextBlock { Text = gpuShort, FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left });
             sysCard.Child = sysSp;
             sideBottom.Children.Add(sysCard);
 
@@ -653,7 +656,7 @@ namespace FrdApp
             };
             engSp.Children.Add(_engineDot);
             engSp.Children.Add(_engineText);
-            engSp.Children.Add(new TextBlock { Text = "  •  FRD " + AppVersion + "  •  VODKA 0.9.0", FontSize = 11.5, Foreground = TextDim, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
+            engSp.Children.Add(new TextBlock { Text = "  •  FRD " + AppVersion + "  •  FRD-Core x64  ", FontSize = 11.5, Foreground = TextDim, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
             Grid.SetColumn(engSp, 1);
             fg.Children.Add(engSp);
             footer.Child = fg;
@@ -828,26 +831,56 @@ namespace FrdApp
             gameCard.Child = gs;
             sp.Children.Add(gameCard);
 
-            // ---- Profiles ----
+            // ---- Smart Hardware Auto-Tuner & Profiles ----
+            if (_device == null) _device = FrdHardware.ProbeSystem();
+            PresetPlan planSmooth = FrdHardware.ComputePlan(_device, "Smooth");
+            PresetPlan planSilent = FrdHardware.ComputePlan(_device, "Silent");
+            PresetPlan planPeak = FrdHardware.ComputePlan(_device, "Peak");
+
             Border profCard = CreateCard();
             StackPanel ps = new StackPanel();
-            ps.Children.Add(CreateSectionTitle("\uE945", T("بروفايلات الأداء", "Performance Profiles"),
-                T("ضبط فوري لمعدل الإطارات الأساسي ومضاعف DLSS ومستوى الإخفاء.", "One-click presets tuning base framerate, DLSS Frame Generation, and culling.")));
+            Grid profHeader = new Grid();
+            profHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            profHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            string tierPure = IsAr
+                ? (_device.TierKey == "Ultra" ? "فئة فائقة" : (_device.TierKey == "High" ? "فئة عالية" : (_device.TierKey == "Mid" ? "فئة متوسطة" : "فئة اقتصادية")))
+                : _device.GetTierLabel(false);
+            UIElement profSecTitle = CreateSectionTitle("\uE945",
+                T("التعرّف الذكي وبروفايلات الأداء", "Smart Device Tuner & Performance Profiles"),
+                T("تم التعرّف على جهازك (" + tierPure + " • ذاكرة " + _device.VramGb + "GB • شاشة " + _device.RefreshHz + "Hz) وضبط أفضل سلاسة ودقة.",
+                  "Auto-detected " + tierPure + " (" + _device.VramGb + "GB VRAM • " + _device.RefreshHz + "Hz) — tailored for optimal smoothness & resolution."));
+            profHeader.Children.Add(profSecTitle);
+
+            Button btnAutoTune = CreateButton(T("ضبط تلقائي لجهازي", "Auto-Tune My PC"), "FrdPrimaryButton", "\uE945");
+            btnAutoTune.Height = 38;
+            btnAutoTune.VerticalAlignment = VerticalAlignment.Top;
+            btnAutoTune.Margin = new Thickness(10, 0, 0, 12);
+            btnAutoTune.Click += OnAutoTuneDeviceClicked;
+            Grid.SetColumn(btnAutoTune, 1);
+            profHeader.Children.Add(btnAutoTune);
+            ps.Children.Add(profHeader);
+
             UniformGrid pg = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
             _rbSmooth = CreateProfileCard(
-                T("متوازن", "Balanced Smooth"), "120",
-                T("60 أساسي × DLSS 2x", "60 Base × DLSS 2x"),
-                T("سلاسة ثابتة مع حرارة واستهلاك منخفض. الخيار الموصى به.", "Consistent pacing with cool thermals. Recommended for daily play."),
+                T("متوازن", "Balanced Smooth"),
+                planSmooth.TargetFps.ToString(),
+                planSmooth.GetFormulaText(IsAr) + " • " + planSmooth.Resolution,
+                T("أفضل توازن بين صفاء الصورة وثبات السلاسة وحرارة الجهاز. الخيار الموصى به لجهازك.",
+                  "Best balance of image clarity, consistent frametimes, and cool thermals for your PC."),
                 T("موصى به", "Recommended"));
             _rbSilent = CreateProfileCard(
-                T("هادئ وبارد", "Silent & Cool"), "120",
-                T("40 أساسي × DLSS 3x", "40 Base × DLSS 3x"),
-                T("أقل ضغط على المعالج والكرت ومراوح هادئة مع إخفاء أعلى.", "Lowest CPU/GPU load and quiet acoustics with aggressive distant culling."),
+                T("هادئ وبارد", "Silent & Cool"),
+                planSilent.TargetFps.ToString(),
+                planSilent.GetFormulaText(IsAr) + " • " + planSilent.Resolution,
+                T("أقل استهلاك للطاقة والذاكرة ومراوح هادئة مع إخفاء ذكي أعلى للمجسمات البعيدة.",
+                  "Lowest GPU/VRAM load and quietest acoustics with aggressive distant culling."),
                 null);
             _rbPeak = CreateProfileCard(
-                T("أقصى سلاسة", "Vice Peak 160"), "160",
-                T("40 أساسي × DLSS 4x", "40 Base × DLSS 4x"),
-                T("أعلى معدل إطارات لشاشات 165Hz+ باستخدام توليد DLSS الرباعي.", "Maximum motion fluidity for 165Hz+ displays via 4x Multi-Frame Generation."),
+                T("أقصى سلاسة", "Max Fluidity"),
+                planPeak.TargetFps.ToString(),
+                planPeak.GetFormulaText(IsAr) + " • " + planPeak.Resolution,
+                T("أعلى معدل إطارات متاح لكرت الشاشة وتردد شاشتك (" + _device.RefreshHz + "Hz) بأقل زمن استجابة.",
+                  "Maximum motion fluidity matched to your GPU architecture and " + _device.RefreshHz + "Hz display."),
                 null);
             _rbSmooth.Checked += delegate { OnProfileChosen("Smooth"); };
             _rbSilent.Checked += delegate { OnProfileChosen("Silent"); };
@@ -865,9 +898,9 @@ namespace FrdApp
             qs.Children.Add(CreateSectionTitle("\uE9E9", T("إعدادات سريعة", "Quick Settings"), null));
             UniformGrid combos = new UniformGrid { Columns = 2, Margin = new Thickness(-8, 0, -8, 6) };
             _cmbConsole = CreateCombo(new string[] { "series-s", "series-x" });
-            combos.Children.Add(CreateStackedField(T("نموذج الكونسول", "Target Console Profile"), T("Series S أخف على الذاكرة، Series X لتفاصيل أعلى", "Series S uses less VRAM; Series X enables higher base detail"), _cmbConsole));
-            _cmbResolution = CreateCombo(new string[] { "2560x1440", "1920x1080", "3840x2160", "3440x1440", "2560x1600", "1664x936", "1280x720" });
-            combos.Children.Add(CreateStackedField(T("دقة العرض", "Output Resolution"), T("يختار 1440p تلقائياً عند تفعيل NVIDIA DLDSR", "Uses 1440p automatically when NVIDIA DLDSR 2.25x is enabled"), _cmbResolution));
+            combos.Children.Add(CreateStackedField(T("نموذج الكونسول", "Target Console Profile"), T("Series S أخف على الذاكرة، Series X لتفاصيل أعلى (12GB+)", "Series S saves VRAM; Series X unlocks higher base detail (12GB+)"), _cmbConsole));
+            _cmbResolution = CreateCombo(new string[] { "3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720" });
+            combos.Children.Add(CreateStackedField(T("دقة العرض", "Output Resolution"), T("تُختار تلقائياً حسب شاشتك وحجم ذاكرة الكرت", "Auto-matched to your display and GPU VRAM budget"), _cmbResolution));
             qs.Children.Add(combos);
 
             UniformGrid toggles = new UniformGrid { Columns = 2 };
@@ -923,7 +956,9 @@ namespace FrdApp
 
             Border c2 = CreateCard();
             StackPanel s2 = new StackPanel();
-            s2.Children.Add(CreateSectionTitle("\uE7B5", T("مدى الرسم وكثافة المدينة", "World Detail & City Density"), T("تخفيف العناصر البعيدة لتقليل ضغط المعالج والذاكرة.", "Tune distant geometry and crowd/traffic budgets.")));
+            s2.Children.Add(CreateSectionTitle("\uE7B5", T("مدى الرسم وكثافة المدينة", "World Detail & City Density"), T("توازن تلقائي بين تفاصيل الخامات والعناصر البعيدة حسب ذاكرة الكرت والمعالج.", "Balances texture streaming, distant geometry, and city density for your VRAM & CPU.")));
+            _cmbTextureDetail = CreateCombo(new string[] { "full", "1 level down", "2 levels down" });
+            s2.Children.Add(CreateFieldRow(T("تفاصيل الخامات (استهلاك VRAM)", "Texture Streaming Detail"), T("full للكروت 10GB+، وتخفيض مستوى للكروت 6–8GB لمنع التقطيع", "full for 10GB+ GPUs; 1–2 levels down saves VRAM on 4–8GB cards"), _cmbTextureDetail));
             _cmbBvh = CreateCombo(new string[] { "low", "medium", "high", "ultra" });
             s2.Children.Add(CreateFieldRow(T("جودة هياكل تتبع الأشعة (BVH)", "Ray Tracing BVH Quality"), null, _cmbBvh));
             _cmbSmallCull = CreateCombo(new string[] { "0", "0.5", "1", "2", "4" });
@@ -941,19 +976,19 @@ namespace FrdApp
 
             Border c3 = CreateCard();
             StackPanel s3 = new StackPanel();
-            s3.Children.Add(CreateSectionTitle("\uE950", T("المعالج والتوقيت والمؤثرات (VODKA 0.9.0)", "CPU Threading, Pacing & FX (VODKA 0.9.0)"), null));
+            s3.Children.Add(CreateSectionTitle("\uE950", T("المعالج والتوقيت والمؤثرات", "CPU Threading, Pacing & FX"), null));
             _cmbSubrender = CreateCombo(new string[] { "6", "7", "8", "5", "0" });
-            s3.Children.Add(CreateFieldRow(T("خيوط تسجيل الرسم", "Subrender Worker Threads"), T("6 توازن مثالي على Ryzen 7 9800X3D، 0 = تلقائي", "6 balances thermals on 9800X3D; 0 = automatic"), _cmbSubrender));
+            s3.Children.Add(CreateFieldRow(T("خيوط تسجيل الرسم", "Subrender Worker Threads"), T("تُضبط تلقائياً حسب خيوط معالجك، 0 = تلقائي", "Auto-scaled to your CPU thread count; 0 = automatic"), _cmbSubrender));
             _cmbThinThreads = CreateCombo(new string[] { "4", "6", "8", "2" });
             s3.Children.Add(CreateFieldRow(T("خيوط ترجمة أوامر D3D12", "D3D12 Command Translator Threads"), null, _cmbThinThreads));
             _cmbDstorageGb = CreateCombo(new string[] { "16", "24", "32", "8" });
             s3.Children.Add(CreateFieldRow(T("حجم كاش DirectStorage (GB)", "DirectStorage Disk Cache (GB)"), null, _cmbDstorageGb));
             UniformGrid t3 = new UniformGrid { Columns = 3 };
-            _chkFramePacing = CreateCheck(T("تنظيم الإطارات السلس", "Smooth Frame Pacing"), T("يمنع تذبذب وقت الإطار (0.9.0)", "Adaptive frame pacer (0.9.0)"));
-            _chkRainFix = CreateCheck(T("إصلاح المطر والسماء", "Rain & Sky Weather Fix"), T("مفعّل افتراضياً في 0.9.0", "Matches sky lighting to rain"));
+            _chkFramePacing = CreateCheck(T("تنظيم الإطارات السلس", "Smooth Frame Pacing"), T("يمنع تذبذب وقت الإطار لنعومة ثابتة", "Adaptive frame pacer for consistent frametimes"));
+            _chkRainFix = CreateCheck(T("إصلاح المطر والسماء", "Rain & Sky Weather Fix"), T("مطابقة إضاءة السماء أثناء المطر", "Matches sky lighting to rain"));
             _chkMotionBlur = CreateCheck(T("ضبابية الحركة", "Motion Blur"), null);
             _chkHeatHaze = CreateCheck(T("سراب الحرارة", "Heat Haze"), null);
-            _chkPerfOverlay = CreateCheck(T("لوحة الأداء F9", "F9 Performance Overlay"), null);
+            _chkPerfOverlay = CreateCheck(T("لوحة أداء FRD (F9)", "FRD Performance HUD (F9)"), null);
             t3.Children.Add(_chkFramePacing);
             t3.Children.Add(_chkRainFix);
             t3.Children.Add(_chkMotionBlur);
@@ -1030,14 +1065,14 @@ namespace FrdApp
                 ? new string[][]
                 {
                     new string[] { "F5", "تبديل المشي" }, new string[] { "F6", "قفل الماوس" }, new string[] { "F7", "منظور الشخص الأول" },
-                    new string[] { "F8", "توسيط كاميرا المركبة" }, new string[] { "F9", "لوحة الأداء" }, new string[] { "F10", "قائمة الإعدادات الحية" },
+                    new string[] { "F8", "توسيط كاميرا المركبة" }, new string[] { "F9", "لوحة أداء FRD" }, new string[] { "F10", "قائمة FRD الجانبية" },
                     new string[] { "F11", "إخفاء التنبيهات" }, new string[] { "Alt+Enter", "ملء الشاشة" },
                     new string[] { "WASD", "الحركة والقيادة" }, new string[] { "Space", "فرامل يد / قفز" }, new string[] { "Tab", "عجلة الأسلحة" }
                 }
                 : new string[][]
                 {
                     new string[] { "F5", "Toggle Walk" }, new string[] { "F6", "Lock Mouse" }, new string[] { "F7", "First-Person View" },
-                    new string[] { "F8", "Center Vehicle Cam" }, new string[] { "F9", "Performance Overlay" }, new string[] { "F10", "Live Settings Menu" },
+                    new string[] { "F8", "Center Vehicle Cam" }, new string[] { "F9", "FRD Performance HUD" }, new string[] { "F10", "FRD Live Side Menu" },
                     new string[] { "F11", "Hide Alerts" }, new string[] { "Alt+Enter", "Fullscreen" },
                     new string[] { "WASD", "Move & Drive" }, new string[] { "Space", "Handbrake / Jump" }, new string[] { "Tab", "Weapon Wheel" }
                 };
@@ -1138,7 +1173,12 @@ namespace FrdApp
             _pcSetupPanel = new StackPanel();
             s.Children.Add(_pcSetupPanel);
             StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
-            Button btnApply = CreateButton(T("تثبيت المحرك على كرت الشاشة الرئيسي وتحديث بروفايل NVIDIA", "Pin High-Performance GPU & Apply NVIDIA Profile"), "FrdPrimaryButton", "\uE945");
+            bool isNv = (_device ?? FrdHardware.ProbeSystem()).IsNvidia;
+            Button btnApply = CreateButton(
+                isNv
+                    ? T("تثبيت المحرك على كرت الشاشة الرئيسي وتحديث بروفايل NVIDIA", "Pin High-Performance GPU & Apply NVIDIA Profile")
+                    : T("تثبيت المحرك على كرت الشاشة عالي الأداء", "Pin High-Performance Discrete GPU"),
+                "FrdPrimaryButton", "\uE945");
             btnApply.Height = 42;
             btnApply.Click += OnApplyPcSetupClicked;
             Button btnRecheck = CreateButton(T("إعادة الفحص", "Re-check"), "FrdSecondaryButton", "\uE72C");
@@ -1191,7 +1231,7 @@ namespace FrdApp
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(CreatePageHeader(
                 T("سجل المحرك المباشر", "Live Engine Output"),
-                T("مخرجات FRD-Core الحية أثناء اللعب أو تحضير المظللات.", "Real-time stdout/stderr stream from FRD-Core (VODKA 0.9.0).")));
+                T("مخرجات FRD-Core الحية أثناء اللعب أو تحضير المظللات.", "Real-time stdout/stderr stream from FRD-Core.")));
             StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
             Button bCopy = CreateButton(T("نسخ", "Copy"), "FrdSecondaryButton", "\uE8C8");
             bCopy.Click += delegate { try { Clipboard.SetText(_txtConsole.Text ?? ""); SetStatus(T("تم نسخ السجل.", "Log copied.")); } catch { } };
@@ -1208,7 +1248,7 @@ namespace FrdApp
             _txtConsole.Foreground = B("#7DD3FC");
             _txtConsole.Text = _consoleHistory.Length > 0
                 ? _consoleHistory
-                : "[FRD " + AppVersion + " • VODKA 0.9.0] " + T("جاهز.", "Ready.") + "\r\n";
+                : "[FRD Engine " + AppVersion + "] " + T("جاهز.", "Ready.") + "\r\n";
             Grid.SetRow(_txtConsole, 1);
             g.Children.Add(_txtConsole);
             return g;
@@ -1262,8 +1302,8 @@ namespace FrdApp
             brandHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             brandHead.Children.Add(CreateVicePalmBadge(42));
             StackPanel bt = new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-            bt.Children.Add(new TextBlock { Text = "FRD Engine " + AppVersion + " — Vice Edition", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = TextPrimary, HorizontalAlignment = HorizontalAlignment.Left });
-            bt.Children.Add(new TextBlock { Text = "Copyright © 2026 Forde_Reter (vdovvt32-hub)", FontSize = 12, Foreground = VicePink, HorizontalAlignment = HorizontalAlignment.Left });
+            bt.Children.Add(new TextBlock { Text = "FRD Engine " + AppVersion + " — Vice Edition", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = TextPrimary, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
+            bt.Children.Add(new TextBlock { Text = "Copyright © 2026 Forde_Reter (vdovvt32-hub)", FontSize = 12, Foreground = VicePink, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
             Grid.SetColumn(bt, 1);
             brandHead.Children.Add(bt);
             s1.Children.Add(brandHead);
@@ -1291,8 +1331,8 @@ namespace FrdApp
             StackPanel s2 = new StackPanel();
             s2.Children.Add(CreateSectionTitle("\uE8A5", T("التراخيص والمصادر المفتوحة", "Open-Source Licenses"), null));
             s2.Children.Add(CreateParagraph(
-                T("نواة التوافق Engine\\FRD-Core.exe مبنية على مشروع VODKA 0.9.0 مفتوح المصدر (المشتق من larp) والمرخّص بموجب GPL-3.0-or-later.",
-                  "The compatibility core Engine\\FRD-Core.exe is based on open-source VODKA 0.9.0 (derived from larp), licensed under GPL-3.0-or-later.")));
+                T("نواة التوافق Engine\\FRD-Core.exe مبنية على برمجيات حرة مفتوحة المصدر (مشتقة من مشروع larp) ومرخّصة بموجب GPL-3.0-or-later.",
+                  "The compatibility core Engine\\FRD-Core.exe is built on open-source software (derived from larp) and licensed under GPL-3.0-or-later.")));
             s2.Children.Add(CreateParagraph(
                 T("مكتبات Direct3D 12 Agility SDK و NVIDIA DLSS و Streamline مملوكة لشركاتها ويتم التحقق منها محلياً ببصمة SHA-256.",
                   "Direct3D 12 Agility SDK, NVIDIA DLSS, and Streamline belong to their respective owners and are verified locally via SHA-256.")));
@@ -1537,10 +1577,14 @@ namespace FrdApp
             _txtGameDir.Text = _cfg.GameDir ?? "";
             ValidateGameDir();
 
+            string mode = _cfg.PresetMode ?? "";
             string ap = _cfg.ActiveProfile ?? "";
-            if (ap.IndexOf("Silent", StringComparison.OrdinalIgnoreCase) >= 0) _rbSilent.IsChecked = true;
-            else if (ap.IndexOf("160Hz", StringComparison.OrdinalIgnoreCase) >= 0) _rbPeak.IsChecked = true;
-            else _rbSmooth.IsChecked = true;
+            if (string.Equals(mode, "Silent", StringComparison.OrdinalIgnoreCase) || ap.IndexOf("Silent", StringComparison.OrdinalIgnoreCase) >= 0)
+                _rbSilent.IsChecked = true;
+            else if (string.Equals(mode, "Peak", StringComparison.OrdinalIgnoreCase) || ap.IndexOf("Peak", StringComparison.OrdinalIgnoreCase) >= 0 || ap.IndexOf("160", StringComparison.OrdinalIgnoreCase) >= 0)
+                _rbPeak.IsChecked = true;
+            else
+                _rbSmooth.IsChecked = true;
 
             SelectCombo(_cmbConsole, _cfg.ConsoleModel);
             SelectCombo(_cmbResolution, _cfg.Resolution);
@@ -1571,6 +1615,7 @@ namespace FrdApp
             _chkFrameWarp.IsChecked = GetSetting("frame_warp", "off") == "on";
             _chkRayRecon.IsChecked = GetSetting("ray_reconstruction", "off") == "on";
             SelectCombo(_cmbBvh, GetSetting("bvh_quality", "medium"));
+            SelectCombo(_cmbTextureDetail, GetSetting("texture_detail", "full"));
             SelectCombo(_cmbSmallCull, GetSetting("small_cull_threshold", "1"));
             SelectCombo(_cmbLodScale, GetSetting("lod_scale", "0.75"));
             SelectCombo(_cmbDrawScale, GetSetting("draw_scale", "90%"));
@@ -1585,6 +1630,18 @@ namespace FrdApp
             string v;
             if (_cfg.Settings != null && _cfg.Settings.TryGetValue(key, out v) && !string.IsNullOrEmpty(v)) return v;
             return fallback;
+        }
+
+        private void OnAutoTuneDeviceClicked(object sender, RoutedEventArgs e)
+        {
+            _device = FrdHardware.ProbeSystem();
+            if (_txtGameDir != null) _cfg.GameDir = (_txtGameDir.Text ?? "").Trim();
+            FrdHardware.ApplySmartPreset(_cfg, _device, "Smooth");
+            FrdStorage.Save(_cfg);
+            RebuildAllUi(_selectedTabIndex);
+            SetStatus(T(
+                "تم التعرّف على جهازك (" + _device.GetTierLabel(true) + ") وتطبيق أفضل إعدادات السلاسة والدقة: " + _cfg.ActiveProfile,
+                "Auto-tuned optimal smoothness & resolution for " + _device.GetTierLabel(false) + ": " + _cfg.ActiveProfile));
         }
 
         private void OnProfileChosen(string key)
@@ -1604,7 +1661,11 @@ namespace FrdApp
         {
             _cfg.GameDir = (_txtGameDir.Text ?? "").Trim();
             _cfg.ConsoleModel = GetCombo(_cmbConsole, "series-s");
-            _cfg.Resolution = GetCombo(_cmbResolution, "2560x1440");
+            _cfg.Resolution = GetCombo(_cmbResolution, "1920x1080");
+            string[] resParts = (_cfg.Resolution ?? "").Split('x');
+            uint rw, rh;
+            if (resParts.Length == 2 && uint.TryParse(resParts[0], out rw) && uint.TryParse(resParts[1], out rh) && rh > 0)
+                _cfg.Ultrawide = ((double)rw / (double)rh) >= 2.05;
             _cfg.DlssPreset = GetCombo(_cmbDlssPreset, "K");
             _cfg.SmartCulling = _chkSmartCulling.IsChecked == true;
             _cfg.AutoDldsr = _chkAutoDldsr.IsChecked == true;
@@ -1634,6 +1695,7 @@ namespace FrdApp
             _cfg.Settings["frame_warp"] = (_chkFrameWarp.IsChecked == true) ? "on" : "off";
             _cfg.Settings["ray_reconstruction"] = (_chkRayRecon.IsChecked == true) ? "on" : "off";
             _cfg.Settings["bvh_quality"] = GetCombo(_cmbBvh, "medium");
+            if (_cmbTextureDetail != null) _cfg.Settings["texture_detail"] = GetCombo(_cmbTextureDetail, "full");
             _cfg.Settings["small_cull_threshold"] = GetCombo(_cmbSmallCull, "1");
             string lod = GetCombo(_cmbLodScale, "0.75");
             _cfg.Settings["lod_scale"] = lod;
@@ -1647,56 +1709,77 @@ namespace FrdApp
             FrdStorage.Save(_cfg);
         }
 
+        public void PrepareCleanScreenshotState()
+        {
+            _screenshotMode = true;
+            if (_txtGameDir != null)
+            {
+                _txtGameDir.Text = "";
+                ValidateGameDir();
+                RefreshDashboard();
+            }
+        }
+
         private void RefreshDashboard()
         {
             if (_tileCpuValue == null) return;
-            string cpu = ShortCpu(FrdNative.GetCpuName());
+            _device = FrdHardware.ProbeSystem();
+            string cpu = ShortCpu(_device.CpuName);
             _tileCpuValue.Text = Regex.Replace(cpu, @"^(AMD|Intel\(R\) Core\(TM\)|Intel)\s+", "", RegexOptions.IgnoreCase);
-            _tileCpuSub.Text = Environment.ProcessorCount + T(" خيط معالجة", " Threads");
+            _tileCpuValue.FlowDirection = FlowDirection.LeftToRight;
+            _tileCpuValue.TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left;
+            _tileCpuSub.Text = IsAr
+                ? (_device.CpuThreads + " خيط" + (_device.IsX3D ? " • X3D" : ""))
+                : (_device.CpuThreads + " Threads" + (_device.IsX3D ? " • 3D V-Cache" : ""));
 
-            bool dual;
-            string gpu = FrdNative.GetGpuSummary(out dual);
-            string gpuName = SplitFirst(gpu);
-            _tileGpuValue.Text = Regex.Replace(gpuName, @"^(NVIDIA\s+GeForce|NVIDIA|AMD Radeon\(TM\)|AMD)\s+", "", RegexOptions.IgnoreCase);
-            string gpuRest = SplitRest(gpu);
-            _tileGpuSub.Text = gpuRest.Length > 0 ? gpuRest : "Direct3D 12";
+            string gpuName = SplitFirst(_device.GpuSummary);
+            _tileGpuValue.Text = Regex.Replace(gpuName, @"^(NVIDIA\s+GeForce|NVIDIA|AMD Radeon\(TM\)|AMD|Intel\(R\))\s+", "", RegexOptions.IgnoreCase);
+            _tileGpuValue.FlowDirection = FlowDirection.LeftToRight;
+            _tileGpuValue.TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left;
+            _tileGpuSub.Text = IsAr
+                ? ("ذاكرة " + _device.VramGb + "GB" + (_device.GpuDriver.Length > 0 ? (" • " + _device.GpuDriver) : ""))
+                : (_device.VramGb + " GB VRAM" + (_device.GpuDriver.Length > 0 ? (" • Drv " + _device.GpuDriver) : ""));
 
-            FrdNative.DEVMODEW d = FrdNative.GetCurrentDisplay();
-            FrdNative.DEVMODEW dl;
-            bool dldsr = FrdNative.FindDisplayMode(2560, 1440, 165, out dl);
+            string tierShortAr = _device.TierKey == "Ultra" ? "فئة فائقة"
+                : (_device.TierKey == "High" ? "فئة عالية" : (_device.TierKey == "Mid" ? "فئة متوسطة" : "فئة اقتصادية"));
             _tileDispValue.FlowDirection = FlowDirection.LeftToRight;
             _tileDispValue.TextAlignment = IsAr ? TextAlignment.Right : TextAlignment.Left;
-            _tileDispValue.Text = d.dmPelsWidth + " × " + d.dmPelsHeight;
-            _tileDispSub.Text = dldsr
-                ? T("1440p DLDSR متاحة", "1440p DLDSR Ready")
-                : (d.dmPelsWidth < 2560
-                    ? T("تردد " + d.dmDisplayFrequency + "Hz (فعّل DSR لـ 1440p)", d.dmDisplayFrequency + "Hz Native (Enable DSR for 1440p)")
-                    : T("دقة أصلية @ " + d.dmDisplayFrequency + "Hz", "Native @ " + d.dmDisplayFrequency + "Hz"));
+            _tileDispValue.Text = _device.DisplayWidth + " × " + _device.DisplayHeight;
+            _tileDispSub.Text = _device.HasDldsr1440
+                ? T(_device.RefreshHz + "Hz • 1440p DLDSR", _device.RefreshHz + "Hz • 1440p DLDSR")
+                : T("تردد " + _device.RefreshHz + "Hz • " + tierShortAr, _device.RefreshHz + "Hz • " + _device.GetTierLabel(false));
 
             string profileName = _rbSilent.IsChecked == true
                 ? T("هادئ وبارد", "Silent & Cool")
-                : (_rbPeak.IsChecked == true ? T("أقصى سلاسة", "Vice Peak") : T("متوازن", "Balanced"));
+                : (_rbPeak.IsChecked == true ? T("أقصى سلاسة", "Max Fluidity") : T("متوازن", "Balanced"));
+            string upUpper = GetSetting("upscaler", "dlss").ToUpperInvariant();
+            string fgVal = GetSetting("frame_generation", "2x");
+            string fgUpper = GetSetting("frame_generator", "dlss").ToUpperInvariant();
+            string formulaChip = (fgVal == "off")
+                ? T(GetSetting("frame_rate", "60") + " إطار صافي • " + upUpper, GetSetting("frame_rate", "60") + " Native • " + upUpper)
+                : T(GetSetting("frame_rate", "60") + " أساسي × " + fgUpper + " " + fgVal, GetSetting("frame_rate", "60") + " Base × " + fgUpper + " " + fgVal);
+
             _heroProfileChip.Text = T(
-                "البروفايل: " + profileName + "  •  " + GetSetting("frame_rate", "60") + " أساسي × DLSS " + GetSetting("frame_generation", "2x"),
-                "Profile: " + profileName + "  •  " + GetSetting("frame_rate", "60") + " Base × DLSS " + GetSetting("frame_generation", "2x"));
+                "البروفايل: " + profileName + "  •  " + formulaChip,
+                "Profile: " + profileName + "  •  " + formulaChip);
 
             bool gameOk = IsGameDirValid();
             if (_activeProcess != null && !_activeProcess.HasExited)
             {
                 _heroTitle.Text = T("اللعبة قيد التشغيل", "Game Session Active");
-                _heroSub.Text = T("يمكنك متابعة سجل المحرك المباشر من القائمة الجانبية.", "Monitor live runtime telemetry from the Engine Log tab.");
+                _heroSub.Text = T("اضغط F10 داخل اللعبة لفتح قائمة FRD الجانبية، أو تابع سجل المحرك المباشر.", "Press F10 in-game for the FRD Side Menu, or monitor live telemetry in Engine Log.");
             }
             else if (gameOk)
             {
                 _heroTitle.Text = T("جاهز للانطلاق", "Ready to Launch");
                 _heroSub.Text = T(
-                    "الدقة " + GetCombo(_cmbResolution, _cfg.Resolution) + " • " + GetCombo(_cmbConsole, _cfg.ConsoleModel) + " • DLSS " + GetSetting("upscaler_mode", "quality"),
-                    "Output " + GetCombo(_cmbResolution, _cfg.Resolution) + " • " + GetCombo(_cmbConsole, _cfg.ConsoleModel) + " • DLSS " + GetSetting("upscaler_mode", "quality"));
+                    "الدقة " + GetCombo(_cmbResolution, _cfg.Resolution) + " • " + GetCombo(_cmbConsole, _cfg.ConsoleModel) + " • " + upUpper + " " + GetSetting("upscaler_mode", "quality"),
+                    "Output " + GetCombo(_cmbResolution, _cfg.Resolution) + " • " + GetCombo(_cmbConsole, _cfg.ConsoleModel) + " • " + upUpper + " " + GetSetting("upscaler_mode", "quality"));
             }
             else
             {
                 _heroTitle.Text = T("خطوة واحدة وتبدأ", "One Step to Launch");
-                _heroSub.Text = T("اضغط «استعراض» بالأسفل لاختيار مجلد اللعبة، ثم اضغط تشغيل.", "Click 'Browse' below to select your game folder, then hit PLAY GAME.");
+                _heroSub.Text = T("تم ضبط أفضل إعدادات لجهازك تلقائياً — اضغط «استعراض» لاختيار مجلد اللعبة ثم ابدأ اللعب.", "Optimal settings auto-tuned for your PC — click 'Browse' below to select your game folder.");
             }
         }
 
@@ -1754,6 +1837,7 @@ namespace FrdApp
         {
             psi.EnvironmentVariables["LARP_LOG"] = "info";
             psi.EnvironmentVariables["NO_COLOR"] = "1";
+            psi.EnvironmentVariables["LARP_OVERLAY_THEME"] = "bg=#060913;bg-elevated=#090E1D;surface=#0D1426;surface-hover=#15203B;border=#1B2847;border-strong=#2E3F6E;fg=#F1F5F9;fg-muted=#94A3B8;fg-subtle=#64748B;accent=#FF2E93;ok=#2EE6C5;warn=#F59E0B;danger=#EF4444";
             psi.EnvironmentVariables["LARP_GAME_DIR"] = _cfg.GameDir;
             psi.EnvironmentVariables["LARP_DATA_DIR"] = FrdPaths.DataDir;
             psi.EnvironmentVariables["LARP_CACHE_DIR"] = FrdPaths.CacheDir;
@@ -1866,7 +1950,8 @@ namespace FrdApp
                 if (_originalDisplay.dmPelsWidth != 2560 || _originalDisplay.dmPelsHeight != 1440)
                 {
                     FrdNative.DEVMODEW target;
-                    if (FrdNative.FindDisplayMode(2560, 1440, 165, out target) && FrdNative.ApplyDisplayMode(target))
+                    uint prefHz = _originalDisplay.dmDisplayFrequency >= 50 ? _originalDisplay.dmDisplayFrequency : 60u;
+                    if (FrdNative.FindDisplayMode(2560, 1440, prefHz, out target) && FrdNative.ApplyDisplayMode(target))
                     {
                         _displaySwitched = true;
                         AppendLog(string.Format("[FRD] Switched display to DLDSR 2560x1440 @ {0}Hz.", target.dmDisplayFrequency));
@@ -1957,6 +2042,7 @@ namespace FrdApp
         private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             RestoreDisplayIfNeeded();
+            if (_screenshotMode) return;
             try { SaveControlsToConfig(); } catch { }
         }
 
@@ -2123,32 +2209,31 @@ namespace FrdApp
             if (_pcSetupPanel == null) return;
             _pcSetupPanel.Children.Clear();
 
-            bool dual;
-            string gpu = FrdNative.GetGpuSummary(out dual);
+            _device = FrdHardware.ProbeSystem();
+            PresetPlan rec = FrdHardware.ComputePlan(_device, "Smooth");
             bool pinned = FrdNative.IsHighPerfGpuPinned();
             bool hags = FrdNative.IsHagsEnabled();
-            FrdNative.MEMORYSTATUSEX mem = new FrdNative.MEMORYSTATUSEX();
-            FrdNative.GlobalMemoryStatusEx(mem);
-            double ramGb = mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
-            double commitGb = mem.ullTotalPageFile / (1024.0 * 1024.0 * 1024.0);
-            FrdNative.DEVMODEW cur = FrdNative.GetCurrentDisplay();
-            FrdNative.DEVMODEW dl;
-            bool dldsr = FrdNative.FindDisplayMode(2560, 1440, 165, out dl);
 
-            AddCheckRow("\uE950", T("المعالج", "Processor"), ShortCpu(FrdNative.GetCpuName()), true, T("متوافق", "Ready"));
-            AddCheckRow("\uE7F4", T("كرت الشاشة", "Graphics Adapter"), gpu, true, T("جاهز", "Active"));
-            AddCheckRow("\uE945", T("تثبيت الكرت المنفصل عالي الأداء", "High-Performance GPU Preference"),
-                dual ? T("تم اكتشاف كرت مدمج + منفصل", "Hybrid iGPU + dGPU detected") : T("كرت منفصل واحد", "Single discrete GPU"),
+            AddCheckRow("\uE945",
+                T("التعرّف الذكي والتوصية المثالية", "Smart Device Tier & Optimal Plan"),
+                string.Format("{0}  •  {1}  •  {2} ({3} FPS)", _device.GetTierLabel(IsAr), rec.Resolution, rec.GetFormulaText(IsAr), rec.TargetFps),
+                true, T("مُهيّأ تلقائياً", "Auto-Tuned"));
+            AddCheckRow("\uE950", T("المعالج", "Processor"),
+                ShortCpu(_device.CpuName) + " • " + _device.CpuThreads + T(" خيط", " Threads"), true, T("متوافق", "Ready"));
+            AddCheckRow("\uE7F4", T("كرت الشاشة والذاكرة", "Graphics Adapter & VRAM"), _device.GpuSummary,
+                _device.VramGb >= 6, _device.VramGb >= 8 ? (_device.VramGb + " GB VRAM") : T("ذاكرة محدودة", "Low VRAM"));
+            AddCheckRow("\uE7B3", T("تثبيت الكرت المنفصل عالي الأداء", "High-Performance GPU Preference"),
+                _device.HasDualGpu ? T("تم اكتشاف كرت مدمج + منفصل (تم اختيار المنفصل)", "Hybrid iGPU + dGPU detected (discrete selected)") : T("كرت منفصل أساسي", "Primary discrete GPU"),
                 pinned, pinned ? T("مثبّت", "Pinned") : T("يحتاج تثبيت", "Pin Recommended"));
             AddCheckRow("\uE9F5", T("جدولة الكرت بالعتاد (HAGS)", "Hardware-Accelerated GPU Scheduling"),
-                T("ضرورية لتوليد الإطارات DLSS", "Required for DLSS Frame Generation"),
-                hags, hags ? T("مفعّلة", "Enabled") : T("غير مفعّلة", "Disabled"));
+                T("ضرورية لتوليد الإطارات", "Recommended for Frame Generation"),
+                hags || !_device.IsNvidia, hags ? T("مفعّلة", "Enabled") : T("غير مفعّلة", "Disabled"));
             AddCheckRow("\uE964", T("الذاكرة وملف Pagefile", "System RAM & Pagefile Commit"),
-                string.Format("RAM {0:F0} GB  •  Commit {1:F0} GB", ramGb, commitGb),
-                commitGb >= 30.0, commitGb >= 30.0 ? T("ممتازة", "Sufficient") : T("يُفضّل زيادتها", "Increase Pagefile"));
-            AddCheckRow("\uE7F8", T("دقة العرض و NVIDIA DLDSR", "Display Mode & NVIDIA DLDSR"),
-                string.Format("{0}×{1} @ {2}Hz", cur.dmPelsWidth, cur.dmPelsHeight, cur.dmDisplayFrequency),
-                dldsr || cur.dmPelsWidth >= 2560, dldsr ? T("1440p جاهزة", "DLDSR Ready") : T("دقة قياسية", "Standard"));
+                string.Format("RAM {0} GB  •  Commit {1} GB", _device.RamGb, _device.CommitGb),
+                _device.CommitGb >= 24, _device.CommitGb >= 24 ? T("ممتازة", "Sufficient") : T("يُفضّل زيادتها", "Increase Pagefile"));
+            AddCheckRow("\uE7F8", T("الشاشة وتردد التحديث", "Display Resolution & Refresh Rate"),
+                string.Format("{0}×{1} @ {2}Hz", _device.DisplayWidth, _device.DisplayHeight, _device.RefreshHz),
+                true, _device.HasDldsr1440 ? T("1440p DLDSR جاهزة", "DLDSR Ready") : (_device.RefreshHz + "Hz"));
         }
 
         private void AddCheckRow(string glyph, string title, string detail, bool ok, string badge)
@@ -2588,6 +2673,51 @@ namespace FrdApp
 
     public static class Program
     {
+        private static string VerifySmartHardwareMatrix()
+        {
+            DeviceSpec[] cases = new DeviceSpec[]
+            {
+                new DeviceSpec { GpuName = "NVIDIA GeForce RTX 5070", VramGb = 12, Family = GpuFamily.NvidiaRtx50, CpuThreads = 16, IsX3D = true, RamGb = 32, DisplayWidth = 1920, DisplayHeight = 1080, RefreshHz = 165, HasDldsr1440 = true, TierKey = "Ultra" },
+                new DeviceSpec { GpuName = "NVIDIA GeForce RTX 5080", VramGb = 16, Family = GpuFamily.NvidiaRtx50, CpuThreads = 24, RamGb = 64, DisplayWidth = 2560, DisplayHeight = 1440, RefreshHz = 240, HasDldsr1440 = false, TierKey = "Ultra" },
+                new DeviceSpec { GpuName = "NVIDIA GeForce RTX 4060", VramGb = 8, Family = GpuFamily.NvidiaRtx40, CpuThreads = 12, RamGb = 16, DisplayWidth = 1920, DisplayHeight = 1080, RefreshHz = 144, TierKey = "High" },
+                new DeviceSpec { GpuName = "NVIDIA GeForce RTX 3060", VramGb = 12, Family = GpuFamily.NvidiaRtx20_30, CpuThreads = 12, RamGb = 16, DisplayWidth = 1920, DisplayHeight = 1080, RefreshHz = 60, TierKey = "High" },
+                new DeviceSpec { GpuName = "AMD Radeon RX 7800 XT", VramGb = 16, Family = GpuFamily.AmdRdna, CpuThreads = 16, RamGb = 32, DisplayWidth = 3440, DisplayHeight = 1440, RefreshHz = 165, IsUltrawide = true, TierKey = "Ultra" },
+                new DeviceSpec { GpuName = "NVIDIA GeForce GTX 1660 SUPER", VramGb = 6, Family = GpuFamily.NvidiaGtx, CpuThreads = 12, RamGb = 16, DisplayWidth = 1920, DisplayHeight = 1080, RefreshHz = 75, TierKey = "Entry" },
+                new DeviceSpec { GpuName = "AMD Radeon 780M Graphics", VramGb = 4, Family = GpuFamily.IntegratedOrEntry, CpuThreads = 16, RamGb = 16, DisplayWidth = 1920, DisplayHeight = 1080, RefreshHz = 120, TierKey = "Entry" }
+            };
+
+            PresetPlan p0Smooth = FrdHardware.ComputePlan(cases[0], "Smooth");
+            PresetPlan p0Peak = FrdHardware.ComputePlan(cases[0], "Peak");
+            if (p0Smooth.Resolution != "2560x1440" || p0Smooth.Upscaler != "dlss" || p0Smooth.TargetFps != 120 || p0Peak.TargetFps != 160)
+                throw new InvalidOperationException("RTX 5070 auto-tune mismatch");
+
+            PresetPlan p1Peak = FrdHardware.ComputePlan(cases[1], "Peak");
+            if (p1Peak.TargetFps != 180 || p1Peak.FrameGen != "3x")
+                throw new InvalidOperationException("RTX 5080 240Hz auto-tune mismatch");
+
+            PresetPlan p2Smooth = FrdHardware.ComputePlan(cases[2], "Smooth");
+            if (p2Smooth.ConsoleModel != "series-s" || p2Smooth.TextureDetail != "1 level down" || p2Smooth.TargetFps != 120)
+                throw new InvalidOperationException("RTX 4060 8GB auto-tune mismatch");
+
+            PresetPlan p3Smooth = FrdHardware.ComputePlan(cases[3], "Smooth");
+            if (p3Smooth.FrameGen != "off" || p3Smooth.TargetFps != 60)
+                throw new InvalidOperationException("RTX 3060 60Hz auto-tune mismatch");
+
+            PresetPlan p4Smooth = FrdHardware.ComputePlan(cases[4], "Smooth");
+            if (!p4Smooth.Ultrawide || p4Smooth.Resolution != "3440x1440" || p4Smooth.Upscaler != "fsr" || p4Smooth.TargetFps != 120)
+                throw new InvalidOperationException("RX 7800 XT Ultrawide auto-tune mismatch");
+
+            PresetPlan p5Smooth = FrdHardware.ComputePlan(cases[5], "Smooth");
+            if (p5Smooth.ConsoleModel != "series-s" || p5Smooth.Upscaler != "fsr" || p5Smooth.TextureDetail != "2 levels down" || p5Smooth.TargetFps != 60)
+                throw new InvalidOperationException("GTX 1660 6GB auto-tune mismatch");
+
+            PresetPlan p6Smooth = FrdHardware.ComputePlan(cases[6], "Smooth");
+            if (p6Smooth.Resolution != "1280x720" || p6Smooth.TextureDetail != "2 levels down" || p6Smooth.TargetFps != 40)
+                throw new InvalidOperationException("Handheld 4GB auto-tune mismatch");
+
+            return cases.Length + "/" + cases.Length + "_PASS";
+        }
+
         private static void WriteCrash(Exception ex)
         {
             try
@@ -2609,6 +2739,8 @@ namespace FrdApp
                     if (string.Equals(args[i], "--selftest", StringComparison.OrdinalIgnoreCase))
                     {
                         headless = true;
+                        string matrix = VerifySmartHardwareMatrix();
+                        DeviceSpec host = FrdHardware.ProbeSystem();
                         FrdMainWindow win = new FrdMainWindow();
                         win.RefreshRuntimeStatus(false);
                         win.SetLanguage("en");
@@ -2616,7 +2748,7 @@ namespace FrdApp
                         win.SaveControlsToConfig();
                         bool rtOk = FrdRuntimes.AllCoreRuntimesVerified();
                         bool coreOk = File.Exists(FrdPaths.CoreExe);
-                        string line = "FRD_SELFTEST_OK | Version=" + FrdMainWindow.AppVersion + " | Core=" + coreOk + " | Runtimes=" + rtOk + " | Pages=" + win.PageCount + " | Bilingual=True";
+                        string line = "FRD_SELFTEST_OK | Version=" + FrdMainWindow.AppVersion + " | Core=" + coreOk + " | Runtimes=" + rtOk + " | Pages=" + win.PageCount + " | Bilingual=True | AutoTuner=" + matrix + " | Host=" + host.BuildStamp() + " | Tier=" + host.TierKey;
                         File.WriteAllText(System.IO.Path.Combine(FrdPaths.EngineRoot, "frd-selftest.log"), line + "\r\n", new UTF8Encoding(false));
                         return (coreOk && rtOk) ? 0 : 2;
                     }
@@ -2628,6 +2760,7 @@ namespace FrdApp
                         Directory.CreateDirectory(dir);
                         FrdMainWindow win = new FrdMainWindow();
                         win.SetLanguage(lang);
+                        win.PrepareCleanScreenshotState();
                         win.WindowStartupLocation = WindowStartupLocation.Manual;
                         win.Left = -12000;
                         win.Top = -12000;

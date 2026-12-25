@@ -38,6 +38,8 @@ namespace FrdApp
         public bool RainFix { get; set; }
         public bool FramePacing { get; set; }
         public string UiLanguage { get; set; }
+        public string HardwareStamp { get; set; }
+        public string PresetMode { get; set; }
         public string DsInput { get; set; }
         public string DsTriggerStrength { get; set; }
         public bool DsHaptics { get; set; }
@@ -68,6 +70,8 @@ namespace FrdApp
             RainFix = true;
             FramePacing = true;
             UiLanguage = "ar";
+            HardwareStamp = "";
+            PresetMode = "Smooth";
             DsInput = "auto";
             DsTriggerStrength = "strong";
             DsHaptics = true;
@@ -112,61 +116,126 @@ namespace FrdApp
         public void ApplyPreset(string presetKey)
         {
             if (Settings == null) Settings = CreateSmoothSettings();
-            if (presetKey == "Silent")
+            DeviceSpec spec = FrdHardware.ProbeSystem();
+            FrdHardware.ApplySmartPreset(this, spec, presetKey);
+        }
+    }
+
+    public enum GpuFamily
+    {
+        IntegratedOrEntry = 0,
+        NvidiaGtx = 1,
+        NvidiaRtx20_30 = 2,
+        NvidiaRtx40 = 3,
+        NvidiaRtx50 = 4,
+        AmdRdna = 5,
+        IntelArc = 6
+    }
+
+    public class DeviceSpec
+    {
+        public string CpuName;
+        public int CpuThreads;
+        public bool IsX3D;
+        public string GpuName;
+        public string GpuDriver;
+        public string GpuSummary;
+        public int VramGb;
+        public GpuFamily Family;
+        public bool HasDualGpu;
+        public int RamGb;
+        public int CommitGb;
+        public uint DisplayWidth;
+        public uint DisplayHeight;
+        public uint RefreshHz;
+        public bool HasDldsr1440;
+        public bool IsUltrawide;
+        public string TierKey; // Ultra, High, Mid, Entry
+
+        public bool IsNvidia
+        {
+            get
             {
-                ActiveProfile = "FRD - تبريد فائق وإخفاء أقصى (Silent 120 FPS)";
-                ConsoleModel = "series-s";
-                SubrenderWorkers = 6;
-                ThinThreads = 4;
-                Settings["frame_rate"] = "40";
-                Settings["frame_generation"] = "3x";
-                Settings["frame_generator"] = "dlss";
-                Settings["upscaler"] = "dlss";
-                Settings["upscaler_mode"] = "balanced";
-                Settings["reflex"] = "on";
-                Settings["bvh_quality"] = "low";
-                Settings["small_cull_threshold"] = "2";
-                Settings["lod_scale"] = "0.5";
-                Settings["grass_lod"] = "0.5";
-                Settings["draw_scale"] = "80%";
-                Settings["local_shadow_quality"] = "low";
-                Settings["crowd_density"] = "75%";
-                Settings["traffic_density"] = "75%";
+                return Family == GpuFamily.NvidiaRtx50
+                    || Family == GpuFamily.NvidiaRtx40
+                    || Family == GpuFamily.NvidiaRtx20_30
+                    || Family == GpuFamily.NvidiaGtx;
             }
-            else if (presetKey == "Peak")
+        }
+
+        public string BuildStamp()
+        {
+            return string.Format("{0}|{1}GB|{2}T|{3}GB|{4}x{5}@{6}",
+                GpuName ?? "GPU", VramGb, CpuThreads, RamGb, DisplayWidth, DisplayHeight, RefreshHz);
+        }
+
+        public string GetTierLabel(bool ar)
+        {
+            if (TierKey == "Ultra") return ar ? "فئة فائقة (Ultra)" : "Ultra Tier";
+            if (TierKey == "High") return ar ? "فئة عالية (High)" : "High Tier";
+            if (TierKey == "Mid") return ar ? "فئة متوسطة (Balanced)" : "Mid-Range Tier";
+            return ar ? "فئة اقتصادية / محمولة (Entry)" : "Entry / Portable Tier";
+        }
+    }
+
+    public class PresetPlan
+    {
+        public string ModeKey;
+        public string ConsoleModel;
+        public string Resolution;
+        public bool AutoDldsr;
+        public bool Ultrawide;
+        public string Upscaler;
+        public string UpscalerMode;
+        public string DlssPreset;
+        public string BaseFps;
+        public string FrameGenerator;
+        public string FrameGen;
+        public int TargetFps;
+        public string Reflex;
+        public int SubrenderWorkers;
+        public int ThinThreads;
+        public int DstorageCacheGb;
+        public int InflateCacheMb;
+        public string TextureDetail;
+        public string BvhQuality;
+        public string SmallCull;
+        public string LodScale;
+        public string DrawScale;
+        public string ShadowQuality;
+        public string VolumetricsQuality;
+        public string CrowdDensity;
+        public string TrafficDensity;
+
+        public string GetFormulaText(bool ar)
+        {
+            string upUpper = (Upscaler ?? "dlss").ToUpperInvariant();
+            string modeTitle = (UpscalerMode == "native")
+                ? (upUpper == "DLSS" ? "DLAA" : "Native")
+                : CapitalizeWords(UpscalerMode ?? "quality");
+
+            if (FrameGen == "off" || string.IsNullOrEmpty(FrameGen))
             {
-                ActiveProfile = "FRD - أقصى سلاسة 160Hz (DLDSR Peak)";
-                ConsoleModel = "series-s";
-                SubrenderWorkers = 8;
-                ThinThreads = 6;
-                Settings["frame_rate"] = "40";
-                Settings["frame_generation"] = "4x";
-                Settings["frame_generator"] = "dlss";
-                Settings["upscaler"] = "dlss";
-                Settings["upscaler_mode"] = "quality";
-                Settings["reflex"] = "on";
-                Settings["bvh_quality"] = "medium";
-                Settings["small_cull_threshold"] = "1";
-                Settings["lod_scale"] = "0.75";
-                Settings["grass_lod"] = "0.75";
-                Settings["draw_scale"] = "90%";
-                Settings["local_shadow_quality"] = "medium";
-                Settings["crowd_density"] = "90%";
-                Settings["traffic_density"] = "90%";
+                return ar
+                    ? (BaseFps + " إطار صافي • " + upUpper + " " + modeTitle)
+                    : (BaseFps + " Native • " + upUpper + " " + modeTitle);
             }
-            else
+            string fgUpper = (FrameGenerator ?? Upscaler ?? "dlss").ToUpperInvariant();
+            return ar
+                ? (BaseFps + " أساسي × " + fgUpper + " " + FrameGen + " • " + modeTitle)
+                : (BaseFps + " Base × " + fgUpper + " " + FrameGen + " • " + modeTitle);
+        }
+
+        private static string CapitalizeWords(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            string[] parts = s.Split(' ');
+            for (int i = 0; i < parts.Length; i++)
             {
-                ActiveProfile = "FRD - سلس وبارد (120 FPS + إخفاء ذكي)";
-                ConsoleModel = "series-s";
-                SubrenderWorkers = 6;
-                ThinThreads = 4;
-                Dictionary<string, string> def = CreateSmoothSettings();
-                foreach (KeyValuePair<string, string> kv in def)
-                {
-                    Settings[kv.Key] = kv.Value;
-                }
+                if (parts[i].Length > 0)
+                    parts[i] = char.ToUpperInvariant(parts[i][0]) + parts[i].Substring(1);
             }
-            FrdHardware.ApplyNvidiaTuning(this);
+            return string.Join(" ", parts);
         }
     }
 
@@ -174,110 +243,518 @@ namespace FrdApp
     {
         public static bool IsNvidiaAdapter()
         {
-            bool dual;
-            string gpu = FrdNative.GetGpuSummary(out dual) ?? "";
-            return gpu.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0
-                || gpu.IndexOf("RTX ", StringComparison.OrdinalIgnoreCase) >= 0;
+            return ProbeSystem().IsNvidia;
         }
 
         public static bool IsBuiltInProfile(string profile)
         {
             string name = profile ?? "";
-            return name.StartsWith("FRD - NVIDIA RTX", StringComparison.OrdinalIgnoreCase)
-                || name.IndexOf("FRD - سلس وبارد", StringComparison.OrdinalIgnoreCase) >= 0
-                || name.IndexOf("FRD - تبريد فائق", StringComparison.OrdinalIgnoreCase) >= 0
-                || name.IndexOf("FRD - أقصى سلاسة", StringComparison.OrdinalIgnoreCase) >= 0;
+            return name.Length == 0
+                || name.StartsWith("FRD -", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("FRD •", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool Set(FrdConfig cfg, string key, string value)
+        public static GpuFamily ClassifyGpu(string gpuName, int vramGb)
         {
-            string old;
-            if (cfg.Settings.TryGetValue(key, out old) && string.Equals(old, value, StringComparison.OrdinalIgnoreCase))
-                return false;
-            cfg.Settings[key] = value;
-            return true;
+            string u = (gpuName ?? "").ToUpperInvariant();
+            if (u.Contains("RTX 50") || u.Contains("RTX PRO 50") || u.Contains("RTX PRO 60") || u.Contains("BLACKWELL"))
+                return GpuFamily.NvidiaRtx50;
+            if (u.Contains("RTX 40") || u.Contains("RTX 4500") || u.Contains("RTX 5000 ADA") || u.Contains("RTX 6000 ADA") || u.Contains("ADA GENERATION"))
+                return GpuFamily.NvidiaRtx40;
+            if (u.Contains("RTX 30") || u.Contains("RTX 20") || u.Contains("RTX A2") || u.Contains("RTX A3") || u.Contains("RTX A4") || u.Contains("RTX A5") || u.Contains("RTX A6"))
+                return GpuFamily.NvidiaRtx20_30;
+            if (u.Contains("GTX ") || u.Contains("GEFORCE") || u.Contains("NVIDIA") || u.Contains("QUADRO") || u.Contains("TITAN"))
+                return vramGb >= 6 ? GpuFamily.NvidiaGtx : GpuFamily.IntegratedOrEntry;
+
+            if (u.Contains("RADEON RX ") || u.Contains("RADEON PRO W6") || u.Contains("RADEON PRO W7"))
+                return vramGb >= 6 ? GpuFamily.AmdRdna : GpuFamily.IntegratedOrEntry;
+
+            if (u.Contains("ARC A") || u.Contains("ARC B") || (u.Contains("INTEL") && u.Contains("ARC") && vramGb >= 6))
+                return GpuFamily.IntelArc;
+
+            if (vramGb >= 8 && u.Contains("RADEON"))
+                return GpuFamily.AmdRdna;
+
+            return GpuFamily.IntegratedOrEntry;
         }
 
-        public static bool ApplyNvidiaTuning(FrdConfig cfg)
+        public static int InferFallbackVramGb(string gpuName)
         {
-            if (cfg == null || !IsNvidiaAdapter()) return false;
+            string u = (gpuName ?? "").ToUpperInvariant();
+            if (u.Contains("5090") || u.Contains("RTX PRO 6000")) return 32;
+            if (u.Contains("4090") || u.Contains("3090") || u.Contains("7900 XTX")) return 24;
+            if (u.Contains("7900 XT")) return 20;
+            if (u.Contains("5080") || u.Contains("5070 TI") || u.Contains("4080") || u.Contains("4070 TI SUPER") || u.Contains("4060 TI 16") || u.Contains("5060 TI 16")
+                || u.Contains("9070") || u.Contains("7800 XT") || u.Contains("7900 GRE") || u.Contains("6800") || u.Contains("6900") || u.Contains("6950") || u.Contains("A770"))
+                return 16;
+            if (u.Contains("5070") || u.Contains("4070") || u.Contains("3080 12") || u.Contains("3080 TI") || u.Contains("3060 12") || u.Contains("7700 XT") || u.Contains("6700 XT") || u.Contains("6750 XT") || u.Contains("B580"))
+                return 12;
+            if (u.Contains("3080") || u.Contains("6700") || u.Contains("B570")) return 10;
+            if (u.Contains("RTX ") || u.Contains("RX 7600") || u.Contains("RX 6600") || u.Contains("RX 6650") || u.Contains("A750") || u.Contains("A580")) return 8;
+            if (u.Contains("1660") || u.Contains("2060") || u.Contains("5600 XT")) return 6;
+            return 4;
+        }
+
+        public static string ClassifyTier(DeviceSpec s)
+        {
+            if ((s.Family == GpuFamily.NvidiaRtx50 && s.VramGb >= 12)
+                || (s.Family == GpuFamily.NvidiaRtx40 && s.VramGb >= 16)
+                || (s.Family == GpuFamily.AmdRdna && s.VramGb >= 16 && s.CpuThreads >= 12))
+                return "Ultra";
+
+            if ((s.Family != GpuFamily.IntegratedOrEntry && s.VramGb >= 12)
+                || ((s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40) && s.VramGb >= 8))
+                return "High";
+
+            if (s.Family != GpuFamily.IntegratedOrEntry && s.VramGb >= 8)
+                return "Mid";
+
+            return "Entry";
+        }
+
+        public static DeviceSpec ProbeSystem()
+        {
+            DeviceSpec s = new DeviceSpec();
+            s.CpuName = FrdNative.GetCpuName();
+            s.CpuThreads = Math.Max(2, Environment.ProcessorCount);
+            s.IsX3D = (s.CpuName ?? "").IndexOf("X3D", StringComparison.OrdinalIgnoreCase) >= 0;
+
             bool dual;
-            string gpu = FrdNative.GetGpuSummary(out dual) ?? "";
-            string upper = gpu.ToUpperInvariant();
-            if (upper.IndexOf("RTX ", StringComparison.Ordinal) < 0) return false;
-            if (cfg.Settings == null)
-                cfg.Settings = FrdConfig.CreateSmoothSettings();
+            int vramGb;
+            string gpuName, gpuDriver, gpuSummary;
+            FrdNative.ProbePrimaryGpu(out gpuName, out gpuDriver, out gpuSummary, out vramGb, out dual);
+            s.GpuName = gpuName;
+            s.GpuDriver = gpuDriver;
+            s.GpuSummary = gpuSummary;
+            s.HasDualGpu = dual;
+            s.VramGb = vramGb > 0 ? vramGb : InferFallbackVramGb(gpuName);
+            s.Family = ClassifyGpu(s.GpuName, s.VramGb);
 
-            bool changed = false;
-            bool highTier = upper.Contains("RTX 5070") || upper.Contains("RTX 5080") || upper.Contains("RTX 5090")
-                || upper.Contains("RTX 4070") || upper.Contains("RTX 4080") || upper.Contains("RTX 4090");
-            bool rtx50 = upper.Contains("RTX 50");
-            bool frameGenerationCapable = rtx50 || upper.Contains("RTX 40");
+            FrdNative.MEMORYSTATUSEX mem = new FrdNative.MEMORYSTATUSEX();
+            FrdNative.GlobalMemoryStatusEx(mem);
+            s.RamGb = Math.Max(4, (int)Math.Round(mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0)));
+            s.CommitGb = Math.Max(s.RamGb, (int)Math.Round(mem.ullTotalPageFile / (1024.0 * 1024.0 * 1024.0)));
 
-            FrdNative.DEVMODEW current = FrdNative.GetCurrentDisplay();
-            string resolution = current.dmPelsWidth >= 1280 && current.dmPelsHeight >= 720
-                ? current.dmPelsWidth + "x" + current.dmPelsHeight
-                : "1920x1080";
-            bool dldsr = false;
-            if (current.dmPelsWidth < 2560 || current.dmPelsHeight < 1440)
+            FrdNative.DEVMODEW cur = FrdNative.GetCurrentDisplay();
+            s.DisplayWidth = cur.dmPelsWidth >= 1024 ? cur.dmPelsWidth : 1920;
+            s.DisplayHeight = cur.dmPelsHeight >= 720 ? cur.dmPelsHeight : 1080;
+            s.RefreshHz = cur.dmDisplayFrequency >= 50 ? cur.dmDisplayFrequency : 60;
+            s.IsUltrawide = ((double)s.DisplayWidth / (double)Math.Max(1u, s.DisplayHeight)) >= 2.05;
+
+            FrdNative.DEVMODEW dldsrMode;
+            s.HasDldsr1440 = s.IsNvidia
+                && (s.DisplayWidth < 2560 || s.DisplayHeight < 1440)
+                && FrdNative.FindDisplayMode(2560, 1440, s.RefreshHz, out dldsrMode);
+
+            s.TierKey = ClassifyTier(s);
+            return s;
+        }
+
+        public static PresetPlan ComputePlan(DeviceSpec s, string modeKey)
+        {
+            string mode = string.Equals(modeKey, "Silent", StringComparison.OrdinalIgnoreCase) ? "Silent"
+                : (string.Equals(modeKey, "Peak", StringComparison.OrdinalIgnoreCase) ? "Peak" : "Smooth");
+
+            PresetPlan p = new PresetPlan();
+            p.ModeKey = mode;
+
+            // 1. Upscaler vendor selection
+            if (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40 || s.Family == GpuFamily.NvidiaRtx20_30)
             {
-                FrdNative.DEVMODEW mode;
-                if (FrdNative.FindDisplayMode(2560, 1440, current.dmDisplayFrequency, out mode))
+                p.Upscaler = "dlss";
+                p.DlssPreset = "K";
+                p.Reflex = "on";
+            }
+            else if (s.Family == GpuFamily.IntelArc
+                && File.Exists(Path.Combine(FrdPaths.EngineRoot, @"xess\libxess.dll")))
+            {
+                p.Upscaler = "xess";
+                p.DlssPreset = "default";
+                p.Reflex = "off";
+            }
+            else
+            {
+                p.Upscaler = "fsr";
+                p.DlssPreset = "default";
+                p.Reflex = "off";
+            }
+
+            // 2. Output Resolution & DLDSR / Ultrawide pairing (snapped to engine-supported modes)
+            uint outW = s.DisplayWidth;
+            uint outH = s.DisplayHeight;
+            p.AutoDldsr = false;
+
+            if (s.VramGb < 8 && (outW > 1920 || outH > 1200))
+            {
+                if (s.Family == GpuFamily.IntegratedOrEntry && s.VramGb <= 4)
                 {
-                    resolution = "2560x1440";
-                    dldsr = current.dmPelsWidth != 2560 || current.dmPelsHeight != 1440;
+                    outW = 1280; outH = (s.DisplayHeight * 16 == s.DisplayWidth * 10) ? 800u : 720u;
+                }
+                else
+                {
+                    outW = 1920; outH = (s.DisplayHeight * 16 == s.DisplayWidth * 10) ? 1200u : 1080u;
+                }
+            }
+            else if (s.Family == GpuFamily.IntegratedOrEntry && s.VramGb <= 4 && outW > 1280)
+            {
+                outW = 1280; outH = (s.DisplayHeight * 16 == s.DisplayWidth * 10) ? 800u : 720u;
+            }
+            else if (s.HasDldsr1440 && s.VramGb >= 12 && mode != "Silent"
+                && (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40))
+            {
+                outW = 2560;
+                outH = 1440;
+                p.AutoDldsr = true;
+            }
+            MatchSupportedResolution(ref outW, ref outH);
+            p.Ultrawide = ((double)outW / (double)Math.Max(1u, outH)) >= 2.05;
+            p.Resolution = outW + "x" + outH;
+
+            // 3. Console model (Series X requires >=12GB discrete VRAM; Series S protects 6-10GB GPUs from VRAM stutter)
+            bool canSeriesX = s.VramGb >= 12 && s.Family != GpuFamily.IntegratedOrEntry && s.Family != GpuFamily.NvidiaGtx;
+            if (outW >= 3840 && s.VramGb < 16) canSeriesX = false; // 4K on 12GB stays smoother on Series S budget
+            p.ConsoleModel = (canSeriesX && mode != "Silent") ? "series-x" : "series-s";
+
+            // 4. Upscaler quality mode matched to pixel count + VRAM + preset mode
+            long pixels = (long)outW * (long)outH;
+            bool is4K = pixels >= (3200L * 1800L);
+            bool isQhdOrUw = !is4K && pixels > (1920L * 1200L);
+
+            if (s.Family == GpuFamily.IntegratedOrEntry)
+            {
+                p.UpscalerMode = (mode == "Smooth" && pixels <= 1280L * 800L) ? "balanced" : "performance";
+            }
+            else if (is4K)
+            {
+                if (s.VramGb >= 16)
+                    p.UpscalerMode = (mode == "Smooth") ? "balanced" : "performance";
+                else if (s.VramGb >= 12)
+                    p.UpscalerMode = "performance";
+                else
+                    p.UpscalerMode = "ultra performance";
+            }
+            else if (isQhdOrUw)
+            {
+                if (s.VramGb >= 12)
+                    p.UpscalerMode = (mode == "Silent") ? "balanced" : "quality";
+                else
+                    p.UpscalerMode = (mode == "Peak" || mode == "Silent") ? "performance" : "balanced";
+            }
+            else
+            {
+                // 1080p / 1200p
+                bool strongFhd = s.VramGb >= 12 && (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40 || s.Family == GpuFamily.AmdRdna);
+                if (strongFhd && mode == "Smooth" && p.Upscaler == "dlss")
+                    p.UpscalerMode = "native"; // Crisp DLAA at 1080p when DLDSR isn't active
+                else if (s.VramGb >= 8)
+                    p.UpscalerMode = (mode == "Silent") ? "balanced" : "quality";
+                else
+                    p.UpscalerMode = "balanced";
+            }
+
+            // 5. Base FPS Cap + Frame Generation matched to Monitor Refresh Rate & GPU Architecture
+            uint hz = s.RefreshHz;
+            bool hasXessFg = File.Exists(Path.Combine(FrdPaths.EngineRoot, @"xess\libxess_fg.dll"));
+            p.FrameGenerator = (p.Upscaler == "dlss") ? "dlss" : ((p.Upscaler == "xess" && hasXessFg) ? "xess" : "fsr");
+
+            if (s.Family == GpuFamily.IntegratedOrEntry)
+            {
+                p.FrameGenerator = "fsr";
+                if (mode == "Silent") { p.BaseFps = "30"; p.FrameGen = "off"; p.TargetFps = 30; }
+                else if (mode == "Peak" && hz >= 60) { p.BaseFps = "30"; p.FrameGen = "2x"; p.TargetFps = 60; }
+                else { p.BaseFps = "40"; p.FrameGen = "off"; p.TargetFps = 40; }
+            }
+            else if (hz < 90)
+            {
+                // 60Hz - 75Hz displays: target locked, tear-free 60 FPS without wasting GPU power above refresh rate
+                if (mode == "Silent" && (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40))
+                {
+                    p.BaseFps = "30"; p.FrameGen = "2x"; p.TargetFps = 60;
+                }
+                else if (s.VramGb < 8 || (is4K && s.VramGb < 16))
+                {
+                    p.FrameGenerator = (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40) ? "dlss" : "fsr";
+                    p.BaseFps = "30"; p.FrameGen = "2x"; p.TargetFps = 60;
+                }
+                else
+                {
+                    p.BaseFps = "60"; p.FrameGen = "off"; p.TargetFps = 60;
+                }
+            }
+            else if (s.Family == GpuFamily.NvidiaRtx50)
+            {
+                // Blackwell RTX 50: Native DLSS 4 Multi-Frame Generation (2x / 3x / 4x)
+                p.FrameGenerator = "dlss";
+                if (mode == "Silent")
+                {
+                    p.BaseFps = "40";
+                    p.FrameGen = (s.VramGb >= 10) ? "3x" : "2x";
+                    p.TargetFps = (s.VramGb >= 10) ? 120 : 80;
+                }
+                else if (mode == "Peak")
+                {
+                    if (hz >= 175 && s.VramGb >= 16 && !is4K)
+                    {
+                        p.BaseFps = "60"; p.FrameGen = "3x"; p.TargetFps = 180;
+                    }
+                    else if (hz >= 155 && s.VramGb >= 10)
+                    {
+                        p.BaseFps = "40"; p.FrameGen = "4x"; p.TargetFps = 160;
+                    }
+                    else
+                    {
+                        p.BaseFps = "60"; p.FrameGen = "2x"; p.TargetFps = 120;
+                    }
+                }
+                else
+                {
+                    // Smooth Balanced
+                    if (is4K && s.VramGb <= 12) { p.BaseFps = "40"; p.FrameGen = "3x"; p.TargetFps = 120; }
+                    else { p.BaseFps = "60"; p.FrameGen = "2x"; p.TargetFps = 120; }
+                }
+            }
+            else if (s.Family == GpuFamily.NvidiaRtx40)
+            {
+                // Ada RTX 40: Native DLSS Frame Generation (2x)
+                p.FrameGenerator = "dlss";
+                if (mode == "Silent")
+                {
+                    p.BaseFps = "40"; p.FrameGen = "2x"; p.TargetFps = 80;
+                }
+                else if (mode == "Peak")
+                {
+                    p.BaseFps = (s.VramGb >= 10 || !isQhdOrUw) ? "60" : "40";
+                    p.FrameGen = "2x";
+                    p.TargetFps = int.Parse(p.BaseFps) * 2;
+                }
+                else
+                {
+                    p.BaseFps = (s.VramGb == 8 && (isQhdOrUw || is4K)) ? "40" : "60";
+                    p.FrameGen = "2x";
+                    p.TargetFps = int.Parse(p.BaseFps) * 2;
+                }
+            }
+            else
+            {
+                // RTX 20/30, AMD Radeon RX 6000/7000/9000, Intel Arc, GTX
+                p.FrameGenerator = (s.Family == GpuFamily.IntelArc && hasXessFg) ? "xess" : "fsr";
+                bool vramAllowsFg = s.VramGb >= 10 || (!isQhdOrUw && !is4K && s.VramGb >= 8);
+
+                if (mode == "Silent")
+                {
+                    if (s.VramGb >= 12) { p.BaseFps = "40"; p.FrameGen = "2x"; p.TargetFps = 80; }
+                    else { p.BaseFps = "40"; p.FrameGen = "off"; p.TargetFps = 40; }
+                }
+                else if (mode == "Peak")
+                {
+                    if (vramAllowsFg)
+                    {
+                        p.BaseFps = (s.VramGb >= 12) ? "60" : "40";
+                        p.FrameGen = "2x";
+                        p.TargetFps = int.Parse(p.BaseFps) * 2;
+                    }
+                    else
+                    {
+                        p.BaseFps = "60"; p.FrameGen = "off"; p.TargetFps = 60;
+                    }
+                }
+                else
+                {
+                    // Smooth: on >=12GB high-refresh use 60x2=120; on 8-10GB prefer pure low-latency 60 FPS without FG VRAM pressure
+                    if (s.VramGb >= 12 && hz >= 110 && !is4K)
+                    {
+                        p.BaseFps = "60"; p.FrameGen = "2x"; p.TargetFps = 120;
+                    }
+                    else
+                    {
+                        p.BaseFps = "60"; p.FrameGen = "off"; p.TargetFps = 60;
+                    }
                 }
             }
 
-            string profilePrefix = upper.Contains("RTX 5070") ? "FRD - NVIDIA RTX 5070" : "FRD - NVIDIA RTX";
-            if (cfg.ActiveProfile == null || !cfg.ActiveProfile.StartsWith(profilePrefix, StringComparison.OrdinalIgnoreCase))
+            // 6. CPU worker & D3D12 translator thread scaling
+            if (s.CpuThreads >= 20)
             {
-                string old = cfg.ActiveProfile ?? "FRD - سلس وبارد";
-                cfg.ActiveProfile = profilePrefix + " | " + old;
-                changed = true;
+                p.SubrenderWorkers = (mode == "Peak") ? 8 : ((mode == "Silent") ? 6 : 7);
+                p.ThinThreads = (mode == "Silent") ? 4 : 6;
             }
-            if (cfg.ConsoleModel != (highTier ? "series-x" : "series-s"))
+            else if (s.CpuThreads >= 16)
             {
-                cfg.ConsoleModel = highTier ? "series-x" : "series-s";
-                changed = true;
+                p.SubrenderWorkers = (mode == "Peak") ? 8 : 6;
+                p.ThinThreads = (mode == "Peak") ? 6 : 4;
             }
-            if (cfg.Resolution != resolution) { cfg.Resolution = resolution; changed = true; }
-            if (cfg.AutoDldsr != dldsr) { cfg.AutoDldsr = dldsr; changed = true; }
-            if (cfg.DlssPreset != (rtx50 ? "K" : "default")) { cfg.DlssPreset = rtx50 ? "K" : "default"; changed = true; }
-            if (cfg.SubrenderWorkers != 6) { cfg.SubrenderWorkers = 6; changed = true; }
-            if (cfg.ThinThreads != 4) { cfg.ThinThreads = 4; changed = true; }
-            if (cfg.DstorageCacheGb != 8) { cfg.DstorageCacheGb = 8; changed = true; }
-            if (cfg.InflateCacheMb != 1024) { cfg.InflateCacheMb = 1024; changed = true; }
-            if (!cfg.SmartCulling) { cfg.SmartCulling = true; changed = true; }
-            if (!cfg.AsyncCompute) { cfg.AsyncCompute = true; changed = true; }
-            if (cfg.Vsync) { cfg.Vsync = false; changed = true; }
-            if (!cfg.AllowTearing) { cfg.AllowTearing = true; changed = true; }
+            else if (s.CpuThreads >= 12)
+            {
+                p.SubrenderWorkers = (mode == "Peak") ? 6 : 5;
+                p.ThinThreads = 4;
+            }
+            else
+            {
+                // 4-core / 6-core without SMT or <=8 threads: let engine auto-balance workers
+                p.SubrenderWorkers = 0;
+                p.ThinThreads = 2;
+            }
 
-            string[] size = resolution.Split('x');
-            uint outputWidth, outputHeight;
-            bool fhdOrLower = size.Length == 2 && uint.TryParse(size[0], out outputWidth)
-                && uint.TryParse(size[1], out outputHeight) && outputWidth <= 1920 && outputHeight <= 1080;
-            changed |= Set(cfg, "upscaler", "dlss");
-            changed |= Set(cfg, "upscaler_mode", fhdOrLower ? "native" : "quality");
-            changed |= Set(cfg, "frame_generator", "dlss");
-            if (!frameGenerationCapable) changed |= Set(cfg, "frame_generation", "off");
-            changed |= Set(cfg, "reflex", "on");
-            changed |= Set(cfg, "ray_reconstruction", "off");
-            changed |= Set(cfg, "frame_warp", "off");
-            changed |= Set(cfg, "texture_detail", "full");
-            changed |= Set(cfg, "bvh_quality", "medium");
-            changed |= Set(cfg, "small_cull_threshold", "1");
-            changed |= Set(cfg, "lod_scale", "0.75");
-            changed |= Set(cfg, "grass_lod", "0.75");
-            changed |= Set(cfg, "draw_scale", "90%");
-            changed |= Set(cfg, "local_shadow_quality", "low");
-            changed |= Set(cfg, "volumetrics_quality", "medium");
-            changed |= Set(cfg, "crowd_density", "75%");
-            changed |= Set(cfg, "traffic_density", "70%");
-            if (!cfg.Settings.ContainsKey("frame_rate")) changed |= Set(cfg, "frame_rate", "60");
-            if (frameGenerationCapable && !cfg.Settings.ContainsKey("frame_generation"))
-                changed |= Set(cfg, "frame_generation", "2x");
-            return changed;
+            // 7. System RAM & DirectStorage cache budgets
+            if (s.RamGb >= 40) { p.DstorageCacheGb = 24; p.InflateCacheMb = 1536; }
+            else if (s.RamGb >= 24) { p.DstorageCacheGb = 16; p.InflateCacheMb = 1024; }
+            else { p.DstorageCacheGb = 8; p.InflateCacheMb = 512; }
+
+            // 8. World detail, BVH, shadows, and city density tuned to VRAM + CPU + mode
+            bool lowCpu = s.CpuThreads <= 8;
+            if (s.TierKey == "Entry" || s.VramGb < 8)
+            {
+                p.TextureDetail = "2 levels down";
+                p.BvhQuality = "low";
+                p.SmallCull = "2";
+                p.LodScale = "0.5";
+                p.DrawScale = "70%";
+                p.ShadowQuality = "low";
+                p.VolumetricsQuality = "low";
+                p.CrowdDensity = "50%";
+                p.TrafficDensity = "50%";
+            }
+            else if (mode == "Silent" || s.VramGb <= 8)
+            {
+                p.TextureDetail = (s.VramGb >= 10) ? "full" : "1 level down";
+                p.BvhQuality = "low";
+                p.SmallCull = "2";
+                p.LodScale = (mode == "Silent") ? "0.5" : "0.75";
+                p.DrawScale = "80%";
+                p.ShadowQuality = "low";
+                p.VolumetricsQuality = "low";
+                p.CrowdDensity = lowCpu ? "50%" : "65%";
+                p.TrafficDensity = lowCpu ? "50%" : "65%";
+            }
+            else if (s.TierKey == "Ultra" && mode == "Peak" && !is4K)
+            {
+                p.TextureDetail = "full";
+                p.BvhQuality = (s.VramGb >= 16) ? "high" : "medium";
+                p.SmallCull = "0.5";
+                p.LodScale = "1";
+                p.DrawScale = "100%";
+                p.ShadowQuality = "medium";
+                p.VolumetricsQuality = "medium";
+                p.CrowdDensity = lowCpu ? "75%" : "90%";
+                p.TrafficDensity = lowCpu ? "75%" : "85%";
+            }
+            else
+            {
+                p.TextureDetail = "full";
+                p.BvhQuality = "medium";
+                p.SmallCull = "1";
+                p.LodScale = "0.75";
+                p.DrawScale = "90%";
+                p.ShadowQuality = "low";
+                p.VolumetricsQuality = "medium";
+                p.CrowdDensity = lowCpu ? "65%" : "75%";
+                p.TrafficDensity = lowCpu ? "65%" : "75%";
+            }
+
+            return p;
+        }
+
+        public static void ApplySmartPreset(FrdConfig cfg, DeviceSpec spec, string modeKey)
+        {
+            if (cfg == null) return;
+            if (cfg.Settings == null) cfg.Settings = FrdConfig.CreateSmoothSettings();
+
+            PresetPlan plan = ComputePlan(spec, modeKey);
+            cfg.PresetMode = plan.ModeKey;
+            cfg.HardwareStamp = spec.BuildStamp();
+
+            string shortGpu = ShortGpuTag(spec.GpuName);
+            string modeLabel = plan.ModeKey == "Silent" ? "Silent"
+                : (plan.ModeKey == "Peak" ? "Peak" : "Smooth");
+            cfg.ActiveProfile = string.Format("FRD • {0} ({1} {2} FPS)", shortGpu, modeLabel, plan.TargetFps);
+
+            cfg.ConsoleModel = plan.ConsoleModel;
+            cfg.Resolution = plan.Resolution;
+            cfg.AutoDldsr = plan.AutoDldsr;
+            cfg.Ultrawide = plan.Ultrawide;
+            cfg.DlssPreset = plan.DlssPreset;
+            cfg.SubrenderWorkers = plan.SubrenderWorkers;
+            cfg.ThinThreads = plan.ThinThreads;
+            cfg.DstorageCacheGb = plan.DstorageCacheGb;
+            cfg.InflateCacheMb = plan.InflateCacheMb;
+            cfg.SmartCulling = true;
+            cfg.AsyncCompute = true;
+            cfg.Vsync = false;
+            cfg.AllowTearing = true;
+            cfg.FramePacing = true;
+
+            cfg.Settings["upscaler"] = plan.Upscaler;
+            cfg.Settings["upscaler_mode"] = plan.UpscalerMode;
+            cfg.Settings["frame_rate"] = plan.BaseFps;
+            cfg.Settings["frame_generator"] = plan.FrameGenerator;
+            cfg.Settings["frame_generation"] = plan.FrameGen;
+            cfg.Settings["reflex"] = plan.Reflex;
+            cfg.Settings["ray_reconstruction"] = "off";
+            cfg.Settings["frame_warp"] = "off";
+            cfg.Settings["texture_detail"] = plan.TextureDetail;
+            cfg.Settings["bvh_quality"] = plan.BvhQuality;
+            cfg.Settings["small_cull_threshold"] = plan.SmallCull;
+            cfg.Settings["lod_scale"] = plan.LodScale;
+            cfg.Settings["grass_lod"] = plan.LodScale;
+            cfg.Settings["draw_scale"] = plan.DrawScale;
+            cfg.Settings["local_shadow_quality"] = plan.ShadowQuality;
+            cfg.Settings["volumetrics_quality"] = plan.VolumetricsQuality;
+            cfg.Settings["crowd_density"] = plan.CrowdDensity;
+            cfg.Settings["traffic_density"] = plan.TrafficDensity;
+            cfg.Settings["motion_blur"] = "off";
+            cfg.Settings["heat_haze"] = "off";
+        }
+
+        public static readonly uint[][] SupportedResolutions = new uint[][]
+        {
+            new uint[] { 3840, 2400 },
+            new uint[] { 3840, 2160 },
+            new uint[] { 3440, 1440 },
+            new uint[] { 2560, 1600 },
+            new uint[] { 2560, 1440 },
+            new uint[] { 1920, 1200 },
+            new uint[] { 1920, 1080 },
+            new uint[] { 1680, 1050 },
+            new uint[] { 1664, 936 },
+            new uint[] { 1280, 800 },
+            new uint[] { 1280, 720 }
+        };
+
+        public static void MatchSupportedResolution(ref uint w, ref uint h)
+        {
+            for (int i = 0; i < SupportedResolutions.Length; i++)
+            {
+                if (SupportedResolutions[i][0] == w && SupportedResolutions[i][1] == h)
+                    return;
+            }
+            double targetAspect = (double)w / (double)Math.Max(1u, h);
+            uint bestW = 1920, bestH = 1080;
+            double bestScore = double.MaxValue;
+            for (int i = 0; i < SupportedResolutions.Length; i++)
+            {
+                uint cw = SupportedResolutions[i][0];
+                uint ch = SupportedResolutions[i][1];
+                if (cw > w + 64 || ch > h + 64) continue;
+                double aspect = (double)cw / (double)ch;
+                double aspectDiff = Math.Abs(aspect - targetAspect);
+                double sizeDiff = Math.Abs((double)(w * h) - (double)(cw * ch)) / Math.Max(1.0, (double)(w * h));
+                double score = (aspectDiff * 4.0) + sizeDiff;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestW = cw;
+                    bestH = ch;
+                }
+            }
+            w = bestW;
+            h = bestH;
+        }
+
+        private static string ShortGpuTag(string gpu)
+        {
+            string s = (gpu ?? "GPU").Trim();
+            s = s.Replace("NVIDIA GeForce ", "").Replace("AMD Radeon(TM) ", "Radeon ").Replace("AMD Radeon ", "Radeon ").Replace("Intel(R) ", "Intel ");
+            return s;
         }
     }
 
@@ -367,8 +844,19 @@ namespace FrdApp
             {
                 Save(cfg);
             }
-            if (FrdHardware.IsBuiltInProfile(cfg.ActiveProfile) && FrdHardware.ApplyNvidiaTuning(cfg))
+            DeviceSpec currentSpec = FrdHardware.ProbeSystem();
+            string currentStamp = currentSpec.BuildStamp();
+            if (string.IsNullOrWhiteSpace(cfg.PresetMode))
+            {
+                string ap = cfg.ActiveProfile ?? "";
+                cfg.PresetMode = ap.IndexOf("Silent", StringComparison.OrdinalIgnoreCase) >= 0 ? "Silent"
+                    : ((ap.IndexOf("Peak", StringComparison.OrdinalIgnoreCase) >= 0 || ap.IndexOf("160", StringComparison.OrdinalIgnoreCase) >= 0) ? "Peak" : "Smooth");
+            }
+            if (!string.Equals(cfg.HardwareStamp, currentStamp, StringComparison.OrdinalIgnoreCase))
+            {
+                FrdHardware.ApplySmartPreset(cfg, currentSpec, cfg.PresetMode);
                 Save(cfg);
+            }
             EnsureDefaultBindings();
             return cfg;
         }
@@ -665,9 +1153,66 @@ namespace FrdApp
 
         public static string GetGpuSummary(out bool hasDualGpu)
         {
+            string name, drv, summary;
+            int vram;
+            ProbePrimaryGpu(out name, out drv, out summary, out vram, out hasDualGpu);
+            return summary;
+        }
+
+        private static long ReadRegistryVramBytes(RegistryKey gk)
+        {
+            if (gk == null) return 0;
+            string[] keys = new string[] { "HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                try
+                {
+                    object val = gk.GetValue(keys[i]);
+                    if (val == null) continue;
+                    if (val is long) return (long)val;
+                    if (val is int) return (uint)(int)val;
+                    byte[] bytes = val as byte[];
+                    if (bytes != null)
+                    {
+                        if (bytes.Length >= 8) return BitConverter.ToInt64(bytes, 0);
+                        if (bytes.Length >= 4) return BitConverter.ToUInt32(bytes, 0);
+                    }
+                }
+                catch { }
+            }
+            return 0;
+        }
+
+        private static int ScoreGpuAdapter(string desc, long vramBytes)
+        {
+            string u = (desc ?? "").ToUpperInvariant();
+            if (u.Contains("BASIC DISPLAY") || u.Contains("BASIC RENDER") || u.Contains("PARSEC") || u.Contains("VIRTUAL") || u.Contains("REMOTE"))
+                return -100;
+
+            int vramMb = (int)(vramBytes / (1024L * 1024L));
+            int score = Math.Min(64000, Math.Max(0, vramMb));
+            if (u.Contains("RTX 50") || u.Contains("RTX 40") || u.Contains("RTX 30") || u.Contains("RTX 20") || u.Contains("RTX "))
+                score += 100000;
+            else if (u.Contains("RADEON RX ") || u.Contains("RADEON PRO "))
+                score += 95000;
+            else if (u.Contains("ARC A") || u.Contains("ARC B"))
+                score += 90000;
+            else if (u.Contains("GTX ") || u.Contains("GEFORCE"))
+                score += 80000;
+            return score;
+        }
+
+        public static void ProbePrimaryGpu(out string gpuName, out string driverFormatted, out string summary, out int vramGb, out bool hasDualGpu)
+        {
+            gpuName = "Direct3D 12 GPU";
+            driverFormatted = "";
+            summary = "Direct3D 12 GPU";
+            vramGb = 0;
             hasDualGpu = false;
-            List<string> gpus = new List<string>();
-            string primary = "Direct3D 12 GPU";
+
+            int validAdapters = 0;
+            int bestScore = int.MinValue;
+
             try
             {
                 using (RegistryKey cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
@@ -676,26 +1221,33 @@ namespace FrdApp
                     {
                         foreach (string sub in cls.GetSubKeyNames())
                         {
-                            if (sub.Length == 4 && char.IsDigit(sub[0]))
+                            if (sub.Length != 4 || !char.IsDigit(sub[0])) continue;
+                            using (RegistryKey gk = cls.OpenSubKey(sub))
                             {
-                                using (RegistryKey gk = cls.OpenSubKey(sub))
+                                if (gk == null) continue;
+                                object descObj = gk.GetValue("DriverDesc");
+                                if (descObj == null) continue;
+                                string desc = descObj.ToString().Trim();
+                                if (desc.Length == 0) continue;
+
+                                long vramBytes = ReadRegistryVramBytes(gk);
+                                int score = ScoreGpuAdapter(desc, vramBytes);
+                                if (score < 0) continue;
+
+                                validAdapters++;
+                                if (score > bestScore)
                                 {
-                                    if (gk != null)
-                                    {
-                                        object descObj = gk.GetValue("DriverDesc");
-                                        object verObj = gk.GetValue("DriverVersion");
-                                        if (descObj != null)
-                                        {
-                                            string desc = descObj.ToString().Trim();
-                                            string ver = verObj != null ? verObj.ToString().Trim() : "";
-                                            gpus.Add(desc + (ver.Length > 0 ? " (" + ver + ")" : ""));
-                                            if (desc.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                desc.IndexOf("RTX", StringComparison.OrdinalIgnoreCase) >= 0)
-                                            {
-                                                primary = desc + (ver.Length > 0 ? " • Driver " + FormatNvidiaVersion(ver) : "");
-                                            }
-                                        }
-                                    }
+                                    bestScore = score;
+                                    gpuName = desc;
+                                    object verObj = gk.GetValue("DriverVersion");
+                                    string rawVer = verObj != null ? verObj.ToString().Trim() : "";
+                                    bool isNv = desc.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0
+                                        || desc.IndexOf("RTX", StringComparison.OrdinalIgnoreCase) >= 0
+                                        || desc.IndexOf("GTX", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    driverFormatted = (rawVer.Length > 0) ? (isNv ? FormatNvidiaVersion(rawVer) : rawVer) : "";
+                                    vramGb = vramBytes > 0
+                                        ? Math.Max(1, (int)Math.Round(vramBytes / (1024.0 * 1024.0 * 1024.0)))
+                                        : 0;
                                 }
                             }
                         }
@@ -703,9 +1255,18 @@ namespace FrdApp
                 }
             }
             catch { }
-            if (gpus.Count > 1) hasDualGpu = true;
-            else if (gpus.Count == 1 && primary == "Direct3D 12 GPU") primary = gpus[0];
-            return primary;
+
+            hasDualGpu = validAdapters > 1;
+            string vramTag = vramGb > 0 ? (vramGb + " GB VRAM") : "";
+            string drvTag = driverFormatted.Length > 0 ? ("Driver " + driverFormatted) : "";
+            if (vramTag.Length > 0 && drvTag.Length > 0)
+                summary = gpuName + " • " + vramTag + " • " + drvTag;
+            else if (vramTag.Length > 0)
+                summary = gpuName + " • " + vramTag;
+            else if (drvTag.Length > 0)
+                summary = gpuName + " • " + drvTag;
+            else
+                summary = gpuName;
         }
 
         private static string FormatNvidiaVersion(string wddm)
@@ -1071,7 +1632,14 @@ namespace FrdApp
             return raw
                 .Replace("INFO vodka: vodka build", "INFO frd-core: FRD Engine runtime")
                 .Replace("VODKA-BUILD-ID:", "FRD-CORE-ID:")
-                .Replace("vodka.exe", "FRD-Core.exe");
+                .Replace("vodka.exe", "FRD-Core.exe")
+                .Replace("INFO vodka", "INFO frd-core")
+                .Replace("WARN vodka", "WARN frd-core")
+                .Replace("ERROR vodka", "ERROR frd-core")
+                .Replace("DEBUG vodka", "DEBUG frd-core")
+                .Replace("vodka::", "frd_core::")
+                .Replace(" | VODKA ", " | FRD ")
+                .Replace("VODKA", "FRD");
         }
 
         private static string RunCoreCapture(string args)

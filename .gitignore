@@ -25,6 +25,8 @@
 /Engine/xess/
 /Engine/mfg/
 /Engine/backups/
+/Engine/save-backups/
+/Engine/frd-config.json
 /Engine/cache/
 /Engine/data/
 /Engine/mods/

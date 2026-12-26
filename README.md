@@ -1,18 +1,18 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" alt="FRD Engine" width="88" />
+<img src="docs/assets/icon.png" alt="FRD Engine" width="92" />
 
-# FRD Engine — Vice Edition (`v1.6.0`)
+# FRD Engine — Vice Edition (`v1.7.0`)
 
-**مركز تحكم وتشغيل ثنائي اللغة (عربي / إنجليزي) مع تعرّف ذكي على الأجهزة وقائمة FRD جانبية داخل اللعبة وتحديثات موقّعة رقمياً**  
-**Bilingual (Arabic / English) Windows x64 Control Center with Smart Hardware Auto-Tuning & Signed Updates**
+**بورت ومثبّت رسمي متكامل لنظام ويندوز 64-بت ثنائي اللغة (عربي / إنجليزي) مع تطبيق حي للإعدادات، حفظ واستيراد التقدم والمودات، إغلاق آمن، وقائمة FRD جانبية داخل اللعبة**  
+**Complete Bilingual (Arabic / English) Windows x64 Port & Setup Installer with Live Settings Hot-Reload, Savegame & Mod Manager, Safe Shutdown & Signed Updates**
 
-[![Version](https://img.shields.io/badge/release-v1.6.0-E11D74?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
-[![AutoTuner](https://img.shields.io/badge/auto--tuner-GPU%20%7C%20VRAM%20%7C%20Hz-0EA5E9?style=flat-square)](https://github.com/vdovvt32-hub/FRD)
+[![Version](https://img.shields.io/badge/release-v1.7.0-FF2E93?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
+[![Setup](https://img.shields.io/badge/installer-FRD--Setup.exe-0EA5E9?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.0/FRD-Setup.exe)
 [![Signature](https://img.shields.io/badge/signed-RSA--3072%20%2B%20SHA--256-22C55E?style=flat-square)](#أمن-التحديثات-وحماية-التطبيق)
 [![License](https://img.shields.io/badge/license-GPL--3.0-64748B?style=flat-square)](LICENSE)
 
-[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل FRD.exe / Download**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.6.0/FRD.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
+[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل المثبّت الكامل FRD-Setup.exe**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.0/FRD-Setup.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
 
 **Copyright © 2026 Forde_Reter ([vdovvt32-hub](https://github.com/vdovvt32-hub))**
 
@@ -26,42 +26,55 @@
 | :---: | :---: |
 | ![Home Arabic](docs/assets/home.png) | ![Home English](docs/assets/home-en.png) |
 
-| الرسوميات والأداء (DLSS 4 / FSR / XeSS) | نظام التحديث المغلق والموقّع |
+| الرسوميات والتطبيق الحي | إدارة واستيراد ملفات الحفظ |
 | :---: | :---: |
-| ![Graphics](docs/assets/graphics.png) | ![Locked Updater](docs/assets/updates.png) |
+| ![Graphics](docs/assets/graphics.png) | ![Saves](docs/assets/saves.png) |
 
 ---
 
-## أبرز المزايا / Key Capabilities
+## أبرز مزايا الإصدار `v1.7.0` / Key Capabilities
 
-- **تعرّف ذكي تلقائي على الأجهزة (`Smart Hardware Auto-Tuner`):** يكتشف كرت الشاشة (`NVIDIA RTX 50/40/30/20`، `GTX`، `AMD Radeon RX`، `Intel Arc`، والكروت المدمجة)، حجم `VRAM` الفعلي، خيوط المعالج (`X3D`)، الذاكرة `RAM`، ودقة وتردد الشاشة (`60Hz` حتى `240Hz+` و`Ultrawide` و`4K`) ليضبط أفضل دقة وسلاسة لكل جهاز تلقائياً.
-- **قائمة `FRD` الجانبية داخل اللعبة (`F10` / `F9`):** قائمة إعدادات جانبية حية ولوحة أداء مدمجة بهوية `FRD` بالكامل.
-- **ثنائي اللغة بالكامل (`العربية` / `English`):** تبديل لحظي لاتجاه الواجهة (`RTL` / `LTR`) وجميع القوائم والأدوات من الشريط العلوي بدون إعادة تشغيل.
-- **هوية بصرية مستوحاة من فاي ستي (Vice Edition):** رسوميات متجهية أصلية (`WPF Vector Paths`) لأفق الغروب ونخيل ميامي بدقة كاملة على جميع الشاشات.
-- **واجهة مقفلة ومحمية ضد العبث:** لا توجد حقول روابط قابلة للتعديل أو الحذف ولا محررات نصية خام؛ رابط التحديث الرسمي مدمج ومقفل داخلياً، ومسار اللعبة والأزرار تُضبط عبر قوائم وأزرار آمنة فقط.
-- **تنظيم الإطارات والمؤثرات (`FRD-Core x64`):** تنظيم الإطارات السلس (`LARP_FRAME_PACING`)، مؤقت إطارات عالي الدقة (`LARP_FRAME_WAITABLE_TIMER`)، وإصلاح المطر والسماء (`LARP_RAIN_FIX`).
-- **فحص وتوثيق المكتبات (`SHA-256`):** تحقق تلقائي من `Direct3D 12 Agility SDK 1.620.2` و`DLSS 310.9.16` و`Streamline 2.14.16` و`Reflex 2`.
-
----
-
-## أمن التحديثات وحماية التطبيق
-
-- **رابط رسمي مقفل (`Hard-Pinned HTTPS`):** مدمج كقيمة ثابتة داخل [`FrdUpdater.cs`](SDK/frd-desktop-app/FrdUpdater.cs) ولا يقرأ أي رابط خارجي من ملفات الإعدادات.
-- **توقيع رقمي `RSA-3072` (`SHA-256`):** يرفض `FRD.exe` أي تحديث لا يطابق المفتاح العام المدمج؛ والمفتاح الخاص محفوظ خارج المستودع تماماً.
-- **تحقق مزدوج + رجوع تلقائي (`Rollback`):** فحص حجم الملف وبصمة `SHA-256` قبل النسخ وبعده مع حفظ نسخة احتياطية في `Engine\backups`.
+- **مثبّت رسمي متكامل (`FRD-Setup.exe`):** يثبّت البورت كاملاً (`FRD.exe` + `Engine\FRD-Core.exe` + `Direct3D 12 Agility SDK 1.620.2` + `183` مظللاً) في حزمة واحدة، وينشئ تلقائياً **أيقونة `FRD Engine` على سطح المكتب** وفي قائمة ابدأ مع الحفاظ التام على تخزيناتك عند الترقية.
+- **تطبيق فعلي وفوري للإعدادات (`Live Atomic Hot-Reload`):** أي تغيير في الدقة أو `DLSS / FSR / XeSS` أو الظلال أو كثافة المشاة والمركبات يُكتب ذرياً فوراً إلى `settings.ini` ويتزامن بالاتجاهين مع **قائمة `FRD` الجانبية داخل اللعبة (`F10`)** بدون إعادة تشغيل وبدون أي تقييد للدقة (`1080p` حتى `4K`).
+- **شعار وهوية `FRD` الأصلية بالكامل:** شعار `[F]` متجهي مدمج داخل قائمة `F10` الجانبية ولوحة `F9` وأيقونة التطبيق ولوحة `GTA VI / Vice City` الفنية في الواجهة الرئيسية.
+- **حفظ مستمر للتقدم واستيراد التخزينات (`Saves & Progress`):** حفظ تلقائي مستمر في `Engine\data\7952987A\saves`، نسخ احتياطي تلقائي قبل التشغيل وعند الإغلاق، واستيراد فوري لملفات الحفظ الخارجية (`.zip` أو مجلد أو ملف `SARC`) مع فك أقفال القراءة تلقائياً.
+- **إدارة وتثبيت المودات (`Mods Manager`):** إضافة وتفعيل وتعطيل مودات `.dll` و`.asi` وحزم `.zip` (بما يشمل المجلدات المرفقة وملفات `.ini` ودعم `ViceHook.dll`) مع حماية مكتبات المحرك الأساسية.
+- **حماية الإقلاع والإغلاق الآمن (`Self-Healing & Safe Shutdown`):** تنظيف أقفال الجلسات التالفة والعمليات العالقة قبل التشغيل، وإغلاق اللعبة بأمان عبر `WM_CLOSE` لحفظ التقدم والمظللات قبل الإنهاء.
+- **تحديثات رسمية مقفلة وموقّعة (`RSA-3072`):** رابط التحديث مدمج ومقفل ضد العبث مع تحقق رقمي مزدوج وبصمة `SHA-256` ورجوع تلقائي عند الطوارئ.
 
 ---
 
-## البناء المحلي / Local Build
+## هيكل ملفات البورت المنظّم / Clean Directory Structure
+
+```text
+FRD/
+├── FRD.exe                 # مركز التحكم الرسمي (عربي / English)
+├── Engine/
+│   ├── FRD-Core.exe        # المحرك الأساسي x64 بشعار وقائمة FRD (F10 / F9)
+│   ├── D3D12/              # Direct3D 12 Agility SDK 1.620.2
+│   ├── shader-replace/     # 183 مظللاً محسّناً
+│   ├── data/7952987A/      # ملفات الحفظ (saves) والإعدادات الحية (settings.ini)
+│   ├── mods/               # إضافات ومودات .dll / .asi (مع مجلد disabled)
+│   └── save-backups/       # النسخ الاحتياطية التلقائية واليدوية للتخزينات
+├── Profiles/               # قوالب بروفايلات الأداء
+├── SDK/                    # الكود المصدري الكامل للتطبيق والمثبّت والمحرك
+├── scripts/                # أدوات البناء وتجميع المثبّت والتوقيع الرقمي
+└── update-server/          # الموقع الرسمي وسيرفر التحديثات (Cloudflare Workers + KV)
+```
+
+---
+
+## البناء المحلي وتجميع المثبّت / Local Build & Packaging
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-frd.ps1
 .\FRD.exe --selftest
+powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 ```
 
 ---
 
 ## الحقوق والتراخيص / Copyright & Licensing
 
-- **FRD Engine UI, Updater & Tooling:** Copyright © 2026 **Forde_Reter** ([vdovvt32-hub](https://github.com/vdovvt32-hub)).
-- **Compatibility Runtime (`SDK/`):** Derived from upstream `larp` / open-source compatibility layer under **GPL-3.0-or-later**. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+- **FRD Engine UI, Installer, Updater & Tooling:** Copyright © 2026 **Forde_Reter** ([vdovvt32-hub](https://github.com/vdovvt32-hub)).
+- **Compatibility Runtime (`SDK/`):** Derived from upstream open-source compatibility layer under **GPL-3.0-or-later**. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).

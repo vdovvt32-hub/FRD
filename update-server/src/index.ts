@@ -16,6 +16,13 @@ interface ManifestFile {
   url: string;
 }
 
+interface InstallerMeta {
+  name: string;
+  sha256: string;
+  size: number;
+  url: string;
+}
+
 interface SignedManifest {
   schemaVersion: number;
   version: string;
@@ -25,12 +32,13 @@ interface SignedManifest {
   keyId: string;
   signature: string;
   files: ManifestFile[];
+  installer?: InstallerMeta;
 }
 
 const MANIFEST_KEY = "manifests/latest.json";
 const SAFE_TAG_RE = /^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
 const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]{1,100}$/;
-const ALLOWED_DOWNLOAD_FILES = new Set(["FRD.exe", "FRD-Core.exe", "SHA256SUMS.txt"]);
+const ALLOWED_DOWNLOAD_FILES = new Set(["FRD-Setup.exe", "FRD.exe", "FRD-Core.exe", "SHA256SUMS.txt"]);
 const SHA256_HEX_RE = /^[0-9A-Fa-f]{64}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -147,6 +155,14 @@ function validateManifest(
       return { ok: false, error: "Download URL must use HTTPS and point to this Worker or allowed GitHub repo." };
     }
   }
+  if (m.installer !== undefined) {
+    const inst = m.installer;
+    if (!inst || typeof inst !== "object") return { ok: false, error: "Invalid installer metadata." };
+    if (inst.name !== "FRD-Setup.exe") return { ok: false, error: "Installer name must be FRD-Setup.exe." };
+    if (typeof inst.sha256 !== "string" || !SHA256_HEX_RE.test(inst.sha256)) return { ok: false, error: "Invalid installer SHA-256." };
+    if (typeof inst.size !== "number" || !Number.isInteger(inst.size) || inst.size <= 0) return { ok: false, error: "Invalid installer size." };
+    if (typeof inst.url !== "string" || !isAllowedHttpsUrl(inst.url, workerHost, repoSlug)) return { ok: false, error: "Invalid installer URL." };
+  }
   return { ok: true, value: m as SignedManifest };
 }
 
@@ -159,12 +175,14 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "1.6.0");
+  const version = escapeHtml(manifest?.version ?? "1.7.0");
   const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
-  const downloadUrl = escapeHtml(frdFile?.url ?? `${origin}/v1/download/v${version}/FRD.exe`);
-  const sha256 = escapeHtml((frdFile?.sha256 ?? "").toUpperCase());
-  const fileSize = escapeHtml(frdFile ? formatBytes(frdFile.size) : "—");
+  const setupMeta = manifest?.installer;
+  const setupUrl = escapeHtml(setupMeta?.url ?? `${origin}/v1/download/v${version}/FRD-Setup.exe`);
+  const launcherUrl = escapeHtml(frdFile?.url ?? `${origin}/v1/download/v${version}/FRD.exe`);
+  const sha256 = escapeHtml(((setupMeta?.sha256 ?? frdFile?.sha256) ?? "").toUpperCase());
+  const fileSize = escapeHtml(setupMeta ? formatBytes(setupMeta.size) : (frdFile ? formatBytes(frdFile.size) : "—"));
   const keyId = escapeHtml(manifest?.keyId ?? "frd-rsa-2026-01");
   const repoUrl = escapeHtml(env.ALLOWED_REPO);
   const rawBase = `https://raw.githubusercontent.com/${env.ALLOWED_REPO_SLUG}/main/docs/assets`;
@@ -304,13 +322,13 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
               <stop offset="100%" stop-color="#E11D74"/>
             </linearGradient>
           </defs>
-          <rect width="40" height="40" rx="9" fill="#14132B" stroke="#2D2654"/>
-          <circle cx="20" cy="19" r="11.5" fill="url(#vsun)"/>
-          <rect x="6" y="22.5" width="28" height="1.5" fill="#14132B"/>
-          <rect x="6" y="25.5" width="28" height="1.8" fill="#14132B"/>
-          <rect x="6" y="28.4" width="28" height="2.2" fill="#14132B"/>
-          <path fill="#070914" d="M17 35C17.5 28 19 22 21 16.5L23 17C21.3 22.8 20.2 28.8 20 35ZM21.8 16.8C17 13.2 11.5 14 8.5 17C12.5 16 17 16.3 21 18ZM22 16.4C18.5 10.6 13.5 9.5 10 11C14 11.3 18 13 21.4 17ZM22.4 16.4C23 10.3 27.5 8.5 31.6 10.2C27.8 10.8 24.5 12.8 22.6 17ZM22.6 17C27 13.3 32.5 14 35 17.2C31 16 26.8 16.3 22.5 18Z"/>
-          <rect x="3" y="34" width="34" height="1.8" fill="#00D4FF"/>
+          <rect width="40" height="40" rx="9" fill="#0B1022" stroke="#2D2654"/>
+          <circle cx="20" cy="19" r="12" fill="url(#vsun)"/>
+          <rect x="5" y="21.5" width="30" height="1.5" fill="#0B1022"/>
+          <rect x="5" y="24.5" width="30" height="1.8" fill="#0B1022"/>
+          <rect x="5" y="27.8" width="30" height="2.2" fill="#0B1022"/>
+          <path fill="#FFFFFF" d="M15 9.5H31.5L29.8 14.5H19.4L18.3 18.2H27.4L25.9 22.8H16.9L14.3 31.5H9.1Z"/>
+          <rect x="3" y="34" width="34" height="1.8" fill="#00E5FF"/>
         </svg>
         <span class="brand-title">FRD ENGINE</span>
         <span class="brand-sub">VICE</span>
@@ -330,32 +348,35 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
       <div>
         <div class="ver-line">
           <span class="ver-dot"></span>
-          <span>Release v${version} &middot; FRD Core x64 &middot; Smart Device Auto-Tuner</span>
+          <span>Release v${version} &middot; Full Windows Setup &middot; Live Tuner, Saves &amp; Mods</span>
         </div>
-        <h1 data-ar>FRD Engine — إصدار فاي ستي</h1>
-        <h1 data-en>FRD Engine — Vice Edition</h1>
+        <h1 data-ar>FRD Engine — إصدار فاي ستي المتكامل</h1>
+        <h1 data-en>FRD Engine — Complete Vice Edition</h1>
         <p class="desc" data-ar>
-          مركز تحكم وتشغيل أصلي لنظام ويندوز 64-بت يتعرّف تلقائياً على كرت الشاشة والذاكرة والمعالج وتردد الشاشة ليمنح كل جهاز أفضل سلاسة ودقة، مع قائمة FRD جانبية داخل اللعبة، واجهة ثنائية اللغة (عربي / إنجليزي)، وتحديثات رسمية مقفلة وموقّعة بـ RSA-3072.
+          حزمة بورت ومثبّت رسمي كامل لويندوز 64-بت مع إنشاء تلقائي لأيقونة سطح المكتب، تطبيق فوري وحي للإعدادات متزامن مع قائمة FRD الجانبية (F10)، حفظ مستمر للتقدم مع استيراد التخزينات والمودات (.dll / .asi / .zip)، إغلاق آمن يحفظ التقدم، وتحديثات رسمية موقّعة بـ RSA-3072.
         </p>
         <p class="desc" data-en>
-          Native 64-bit Windows control center with automatic GPU, VRAM, CPU, and refresh-rate profiling for optimal smoothness and resolution on every PC, built-in FRD in-game side menu, instant Arabic/English UI, and RSA-3072 signed updates.
+          Complete 64-bit Windows port &amp; setup installer with automatic Desktop shortcut, instant live settings hot-reload synced with the in-game FRD F10 menu, persistent savegame manager &amp; importer, .dll/.asi/.zip mod installer, graceful safe shutdown, and RSA-3072 signed updates.
         </p>
 
         <div class="actions">
-          <a class="btn-dl" href="${downloadUrl}">
+          <a class="btn-dl" href="${setupUrl}">
             <span>&#8595;</span>
-            <span data-ar>تحميل FRD.exe (v${version})</span>
-            <span data-en>Download FRD.exe (v${version})</span>
+            <span data-ar>تحميل المثبّت الكامل FRD-Setup.exe (v${version})</span>
+            <span data-en>Download Full Setup FRD-Setup.exe (v${version})</span>
+          </a>
+          <a class="btn-alt" href="${launcherUrl}">
+            <span data-ar>الأداة فقط (FRD.exe)</span>
+            <span data-en>Launcher Only (FRD.exe)</span>
           </a>
           <a class="btn-alt" href="${repoUrl}" target="_blank" rel="noopener">GitHub</a>
-          <a class="btn-alt" href="/v1/manifest.json" target="_blank" rel="noopener">manifest.json</a>
         </div>
 
         <div class="build-box">
-          <div class="build-row"><span>Version</span><span>${version} (FRD Core x64)</span></div>
-          <div class="build-row"><span>Hardware Tuning</span><span>Auto GPU / VRAM / Refresh-Rate</span></div>
+          <div class="build-row"><span>Package</span><span>FRD-Setup.exe (v${version} Complete Port + Desktop Icon)</span></div>
+          <div class="build-row"><span>Included Core</span><span>FRD-Core x64 + D3D12 Agility 1.620.2 + 183 Shaders</span></div>
           <div class="build-row"><span>Published</span><span>${publishedDate}</span></div>
-          <div class="build-row"><span>Binary Size</span><span>${fileSize}</span></div>
+          <div class="build-row"><span>Setup Size</span><span>${fileSize}</span></div>
           <div class="build-row"><span>Signing Key</span><span>RSA-3072 (${keyId})</span></div>
           ${sha256 ? `<div class="sha-line">
             <span id="shaVal">SHA256: ${sha256}</span>
@@ -380,7 +401,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <div class="tabs">
           <button class="tab active" type="button" data-tab="home"><span data-ar>الرئيسية (عربي)</span><span data-en>Home (Arabic)</span></button>
           <button class="tab" type="button" data-tab="home-en"><span data-ar>الرئيسية (English)</span><span data-en>Home (English)</span></button>
-          <button class="tab" type="button" data-tab="graphics"><span data-ar>الرسوميات والأداء</span><span data-en>Graphics &amp; DLSS 4</span></button>
+          <button class="tab" type="button" data-tab="graphics"><span data-ar>الرسوميات الحية</span><span data-en>Live Graphics</span></button>
+          <button class="tab" type="button" data-tab="saves"><span data-ar>ملفات الحفظ والتقدم</span><span data-en>Savegames Manager</span></button>
           <button class="tab" type="button" data-tab="updates"><span data-ar>التحديثات المقفلة</span><span data-en>Locked Updater</span></button>
         </div>
       </div>
@@ -388,9 +410,10 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <img id="img-home" src="${rawBase}/home.png" alt="FRD Home Arabic" />
         <img id="img-home-en" class="hidden" src="${rawBase}/home-en.png" alt="FRD Home English" loading="lazy" />
         <img id="img-graphics" class="hidden" src="${rawBase}/graphics.png" alt="FRD Graphics" loading="lazy" />
+        <img id="img-saves" class="hidden" src="${rawBase}/saves.png" alt="FRD Savegames Manager" loading="lazy" />
         <img id="img-updates" class="hidden" src="${rawBase}/updates.png" alt="FRD Locked Updates" loading="lazy" />
-        <p class="caption" data-ar>تعرّف ذكي على عتاد كل جهاز لضبط الدقة والسلاسة تلقائياً، تبديل فوري بين العربية والإنجليزية، وواجهة تحديثات مغلقة ضد العبث.</p>
-        <p class="caption" data-en>Automatic per-device smoothness &amp; resolution tuning, instant Arabic/English toggle, and a hard-pinned update channel.</p>
+        <p class="caption" data-ar>تطبيق فوري وحي لجميع إعدادات الرسوميات، إدارة واستيراد ملفات الحفظ والمودات، إغلاق آمن يحفظ التقدم، وتحديثات مقفلة وموقّعة.</p>
+        <p class="caption" data-en>Instant live settings hot-reload, built-in savegame importer &amp; mod manager, safe game shutdown, and hard-pinned signed updates.</p>
       </div>
     </section>
 
@@ -403,11 +426,11 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <div class="spec-box">
           <div class="spec-head"><span data-ar>المحرك والرسوميات</span><span data-en>Runtime &amp; Graphics</span></div>
           <table>
-            <tr><td class="k">Core Runtime</td><td class="v">FRD-Core x64 (Direct3D 12 compatibility runtime)</td></tr>
-            <tr><td class="k">Auto Device Tuner</td><td class="v">RTX 50/40/30/20, GTX, Radeon RX, Intel Arc &amp; iGPU (60–240Hz+)</td></tr>
-            <tr><td class="k">Direct3D</td><td class="v">Agility SDK 1.620.2 (SM 6.6 + Enhanced Barriers)</td></tr>
-            <tr><td class="k">Upscaling &amp; FG</td><td class="v">DLSS 4 (Preset K, 2x–4x), FSR &amp; XeSS auto-matched to GPU</td></tr>
-            <tr><td class="k">In-Game Menu</td><td class="v">FRD Live Side Menu (F10) + FRD Performance HUD (F9)</td></tr>
+            <tr><td class="k">Setup Installer</td><td class="v">FRD-Setup.exe (Full port + Desktop &amp; Start Menu icon)</td></tr>
+            <tr><td class="k">Live Settings Sync</td><td class="v">Atomic settings.ini hot-reload + F10 FRD Menu 2-way sync</td></tr>
+            <tr><td class="k">Saves &amp; Mods</td><td class="v">Persistent SARC saves (.zip/folder import) + .dll/.asi/.zip Mods</td></tr>
+            <tr><td class="k">Safe Shutdown</td><td class="v">Graceful WM_CLOSE save/pipeline flush + rolling auto-backup</td></tr>
+            <tr><td class="k">Upscaling &amp; FG</td><td class="v">DLSS 4/5 (Preset K, 2x–4x), FSR &amp; XeSS auto-matched to GPU</td></tr>
           </table>
         </div>
         <div class="spec-box">
@@ -446,7 +469,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         });
       }
       var tabs=document.querySelectorAll(".tab");
-      var keys=["home","home-en","graphics","updates"];
+      var keys=["home","home-en","graphics","saves","updates"];
       for(var i=0;i<tabs.length;i++){
         tabs[i].addEventListener("click",function(){
           var t=this.getAttribute("data-tab");

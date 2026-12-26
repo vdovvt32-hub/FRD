@@ -37,6 +37,7 @@ namespace FrdApp
         public bool Vsync { get; set; }
         public bool RainFix { get; set; }
         public bool FramePacing { get; set; }
+        public bool UnlockAddons { get; set; }
         public string UiLanguage { get; set; }
         public string HardwareStamp { get; set; }
         public string PresetMode { get; set; }
@@ -69,6 +70,7 @@ namespace FrdApp
             Vsync = false;
             RainFix = true;
             FramePacing = true;
+            UnlockAddons = true;
             UiLanguage = "ar";
             HardwareStamp = "";
             PresetMode = "Smooth";
@@ -84,6 +86,7 @@ namespace FrdApp
             s["display_mode"] = "borderless";
             s["hdr"] = "off";
             s["frame_rate"] = "60";
+            s["frame_pacing"] = "on";
             s["upscaler"] = "dlss";
             s["upscaler_mode"] = "quality";
             s["upscaler_sharpening"] = "0.2";
@@ -95,12 +98,17 @@ namespace FrdApp
             s["reflex"] = "on";
             s["frame_warp"] = "off";
             s["texture_detail"] = "full";
+            s["texture_sharpness"] = "sharp";
+            s["anisotropic_filtering"] = "on";
+            s["full_reflections"] = "off";
+            s["color_filter"] = "25%";
             s["bvh_quality"] = "medium";
             s["small_cull_threshold"] = "1";
             s["lod_scale"] = "0.75";
             s["grass_lod"] = "0.75";
             s["draw_scale"] = "90%";
             s["local_shadow_quality"] = "medium";
+            s["directional_shadow_quality"] = "medium";
             s["volumetrics_quality"] = "medium";
             s["crowd_density"] = "85%";
             s["traffic_density"] = "85%";
@@ -108,6 +116,8 @@ namespace FrdApp
             s["heat_haze"] = "off";
             s["depth_of_field"] = "on";
             s["vignette"] = "on";
+            s["rain_fix"] = "on";
+            s["async_compute_enabled"] = "on";
             s["perf_alerts"] = "auto";
             s["panel_scale"] = "100%";
             return s;
@@ -686,23 +696,29 @@ namespace FrdApp
             cfg.Settings["upscaler"] = plan.Upscaler;
             cfg.Settings["upscaler_mode"] = plan.UpscalerMode;
             cfg.Settings["frame_rate"] = plan.BaseFps;
+            cfg.Settings["frame_pacing"] = "on";
             cfg.Settings["frame_generator"] = plan.FrameGenerator;
             cfg.Settings["frame_generation"] = plan.FrameGen;
             cfg.Settings["reflex"] = plan.Reflex;
             cfg.Settings["ray_reconstruction"] = "off";
             cfg.Settings["frame_warp"] = "off";
             cfg.Settings["texture_detail"] = plan.TextureDetail;
+            cfg.Settings["anisotropic_filtering"] = (spec.TierKey == "Entry") ? "off" : "on";
+            cfg.Settings["full_reflections"] = (spec.TierKey == "Ultra" && plan.ModeKey == "Peak" && spec.VramGb >= 16) ? "on" : "off";
             cfg.Settings["bvh_quality"] = plan.BvhQuality;
             cfg.Settings["small_cull_threshold"] = plan.SmallCull;
             cfg.Settings["lod_scale"] = plan.LodScale;
             cfg.Settings["grass_lod"] = plan.LodScale;
             cfg.Settings["draw_scale"] = plan.DrawScale;
             cfg.Settings["local_shadow_quality"] = plan.ShadowQuality;
+            cfg.Settings["directional_shadow_quality"] = plan.ShadowQuality;
             cfg.Settings["volumetrics_quality"] = plan.VolumetricsQuality;
             cfg.Settings["crowd_density"] = plan.CrowdDensity;
             cfg.Settings["traffic_density"] = plan.TrafficDensity;
             cfg.Settings["motion_blur"] = "off";
             cfg.Settings["heat_haze"] = "off";
+            cfg.Settings["rain_fix"] = cfg.RainFix ? "on" : "off";
+            cfg.Settings["async_compute_enabled"] = "on";
         }
 
         public static readonly uint[][] SupportedResolutions = new uint[][]
@@ -765,7 +781,13 @@ namespace FrdApp
         public static readonly string CoreExe = Path.Combine(EngineRoot, "FRD-Core.exe");
         public static readonly string ConfigJson = Path.Combine(EngineRoot, "frd-config.json");
         public static readonly string DataDir = Path.Combine(EngineRoot, "data");
-        public static readonly string SettingsIni = Path.Combine(DataDir, "7952987A", "settings.ini");
+        public static readonly string TitleDataDir = Path.Combine(DataDir, "7952987A");
+        public static readonly string SettingsIni = Path.Combine(TitleDataDir, "settings.ini");
+        public static readonly string SavesDir = Path.Combine(TitleDataDir, "saves");
+        public static readonly string StorageDir = Path.Combine(TitleDataDir, "storage");
+        public static readonly string TempDir = Path.Combine(TitleDataDir, "temp");
+        public static readonly string CrashesLog = Path.Combine(TitleDataDir, "crashes.log");
+        public static readonly string SaveBackupsDir = Path.Combine(EngineRoot, "save-backups");
         public static readonly string BindingsIni = Path.Combine(DataDir, "bindings.ini");
         public static readonly string CacheDir = Path.Combine(EngineRoot, "cache");
         public static readonly string ShaderReplaceDir = Path.Combine(EngineRoot, "shader-replace");
@@ -777,8 +799,14 @@ namespace FrdApp
         public static void EnsureDirectories()
         {
             Directory.CreateDirectory(EngineRoot);
-            Directory.CreateDirectory(Path.Combine(DataDir, "7952987A"));
+            Directory.CreateDirectory(TitleDataDir);
+            Directory.CreateDirectory(SavesDir);
+            Directory.CreateDirectory(StorageDir);
+            Directory.CreateDirectory(TempDir);
+            Directory.CreateDirectory(SaveBackupsDir);
             Directory.CreateDirectory(Path.Combine(CacheDir, "shaders"));
+            Directory.CreateDirectory(Path.Combine(CacheDir, "images"));
+            Directory.CreateDirectory(Path.Combine(CacheDir, "dstorage"));
             Directory.CreateDirectory(ModsDir);
             Directory.CreateDirectory(DisabledModsDir);
             Directory.CreateDirectory(ProfilesDir);
@@ -789,6 +817,93 @@ namespace FrdApp
     public static class FrdStorage
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly object SaveLock = new object();
+        public static long LastSelfWriteUtcTicks;
+
+        public static void WriteFileAtomic(string path, string content)
+        {
+            string clean = (content ?? "").Replace("\0", "");
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            try
+            {
+                if (File.Exists(path))
+                {
+                    FileAttributes attr = File.GetAttributes(path);
+                    if ((attr & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+                }
+            }
+            catch { }
+
+            string tmp = path + ".frd-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            File.WriteAllText(tmp, clean, Utf8NoBom);
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    File.Copy(tmp, path, true);
+                    try { File.Delete(tmp); } catch { }
+                    return;
+                }
+                catch
+                {
+                    if (attempt == 5)
+                    {
+                        try { File.Delete(tmp); } catch { }
+                        throw;
+                    }
+                    Thread.Sleep(45);
+                }
+            }
+        }
+
+        public static bool SyncFromEngineIni(FrdConfig cfg)
+        {
+            if (cfg == null || !File.Exists(FrdPaths.SettingsIni)) return false;
+            if (cfg.Settings == null) cfg.Settings = FrdConfig.CreateSmoothSettings();
+            bool changed = false;
+            try
+            {
+                string rawText = File.ReadAllText(FrdPaths.SettingsIni, Encoding.UTF8).Replace("\0", "");
+                string[] lines = rawText.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
+                foreach (string raw in lines)
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith(";") || line.StartsWith("#") || line.StartsWith("["))
+                        continue;
+                    int eq = line.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        string k = line.Substring(0, eq).Trim();
+                        string v = line.Substring(eq + 1).Trim();
+                        int comment = v.IndexOf(';');
+                        if (comment >= 0) v = v.Substring(0, comment).Trim();
+                        if (k.Length > 0 && v.Length > 0)
+                        {
+                            string oldVal;
+                            if (!cfg.Settings.TryGetValue(k, out oldVal) || !string.Equals(oldVal, v, StringComparison.OrdinalIgnoreCase))
+                            {
+                                cfg.Settings[k] = v;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                string fp;
+                if (cfg.Settings.TryGetValue("frame_pacing", out fp))
+                    cfg.FramePacing = !string.Equals(fp, "off", StringComparison.OrdinalIgnoreCase);
+                string rf;
+                if (cfg.Settings.TryGetValue("rain_fix", out rf) && !string.Equals(rf, "default", StringComparison.OrdinalIgnoreCase))
+                    cfg.RainFix = !string.Equals(rf, "off", StringComparison.OrdinalIgnoreCase);
+                string ac;
+                if (cfg.Settings.TryGetValue("async_compute_enabled", out ac))
+                    cfg.AsyncCompute = !string.Equals(ac, "off", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+            return changed;
+        }
 
         public static FrdConfig Load()
         {
@@ -807,6 +922,8 @@ namespace FrdApp
                             loaded.Settings = FrdConfig.CreateSmoothSettings();
                         if (json.IndexOf("\"FramePacing\"", StringComparison.OrdinalIgnoreCase) < 0)
                             loaded.FramePacing = true;
+                        if (json.IndexOf("\"UnlockAddons\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.UnlockAddons = true;
                         if (string.IsNullOrWhiteSpace(loaded.UiLanguage))
                             loaded.UiLanguage = "ar";
                         else
@@ -818,27 +935,7 @@ namespace FrdApp
             }
             if (File.Exists(FrdPaths.SettingsIni))
             {
-                try
-                {
-                    string[] lines = File.ReadAllLines(FrdPaths.SettingsIni, Encoding.UTF8);
-                    foreach (string raw in lines)
-                    {
-                        string line = raw.Trim();
-                        if (line.Length == 0 || line.StartsWith(";") || line.StartsWith("#") || line.StartsWith("["))
-                            continue;
-                        int eq = line.IndexOf('=');
-                        if (eq > 0)
-                        {
-                            string k = line.Substring(0, eq).Trim();
-                            string v = line.Substring(eq + 1).Trim();
-                            int comment = v.IndexOf(';');
-                            if (comment >= 0) v = v.Substring(0, comment).Trim();
-                            if (k.Length > 0 && v.Length > 0)
-                                cfg.Settings[k] = v;
-                        }
-                    }
-                }
-                catch { }
+                SyncFromEngineIni(cfg);
             }
             else
             {
@@ -863,25 +960,40 @@ namespace FrdApp
 
         public static void Save(FrdConfig cfg)
         {
-            FrdPaths.EnsureDirectories();
-            JavaScriptSerializer ser = new JavaScriptSerializer();
-            string json = ser.Serialize(cfg);
-            File.WriteAllText(FrdPaths.ConfigJson, FormatJson(json) + "\r\n", Utf8NoBom);
-
-            StringBuilder ini = new StringBuilder();
-            ini.AppendLine("; ===================================================================");
-            ini.AppendLine("; FRD Standalone Engine Settings — Auto-Managed by FRD.exe");
-            ini.AppendLine("; Active Profile: " + cfg.ActiveProfile);
-            ini.AppendLine("; ===================================================================");
-            ini.AppendLine();
-            foreach (KeyValuePair<string, string> kv in cfg.Settings)
+            if (cfg == null) return;
+            lock (SaveLock)
             {
-                if (!string.Equals(kv.Key, "resolution", StringComparison.OrdinalIgnoreCase))
+                FrdPaths.EnsureDirectories();
+                if (cfg.Settings == null) cfg.Settings = FrdConfig.CreateSmoothSettings();
+                cfg.Settings["frame_pacing"] = cfg.FramePacing ? "on" : "off";
+                cfg.Settings["rain_fix"] = cfg.RainFix ? "on" : "off";
+                cfg.Settings["async_compute_enabled"] = cfg.AsyncCompute ? "on" : "off";
+
+                LastSelfWriteUtcTicks = DateTime.UtcNow.Ticks;
+
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                string json = ser.Serialize(cfg);
+                WriteFileAtomic(FrdPaths.ConfigJson, FormatJson(json) + "\r\n");
+
+                StringBuilder ini = new StringBuilder();
+                ini.AppendLine("; ===================================================================");
+                ini.AppendLine("; FRD Engine Live Settings — Hot-Reloaded by FRD-Core.exe");
+                ini.AppendLine("; Active Profile: " + cfg.ActiveProfile);
+                ini.AppendLine("; ===================================================================");
+                ini.AppendLine();
+                foreach (KeyValuePair<string, string> kv in cfg.Settings)
                 {
-                    ini.AppendLine(kv.Key + " = " + kv.Value);
+                    if (!string.Equals(kv.Key, "resolution", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(kv.Key)
+                        && !string.IsNullOrWhiteSpace(kv.Value))
+                    {
+                        ini.AppendLine(kv.Key.Trim() + " = " + kv.Value.Trim());
+                    }
                 }
+                LastSelfWriteUtcTicks = DateTime.UtcNow.Ticks;
+                WriteFileAtomic(FrdPaths.SettingsIni, ini.ToString());
+                LastSelfWriteUtcTicks = DateTime.UtcNow.Ticks;
             }
-            File.WriteAllText(FrdPaths.SettingsIni, ini.ToString(), Utf8NoBom);
         }
 
         private static void EnsureDefaultBindings()
@@ -1025,6 +1137,41 @@ namespace FrdApp
 
     public static class FrdNative
     {
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        private const uint WM_CLOSE = 0x0010;
+
+        public static int CloseProcessWindowsGracefully(int targetPid)
+        {
+            if (targetPid <= 0) return 0;
+            int count = 0;
+            try
+            {
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    uint wndPid;
+                    GetWindowThreadProcessId(hWnd, out wndPid);
+                    if ((int)wndPid == targetPid)
+                    {
+                        PostMessageW(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                        count++;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return count;
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         public struct DEVMODEW
         {
@@ -1419,6 +1566,25 @@ namespace FrdApp
             }
         }
 
+        public static bool RequiredRuntimesReady(FrdConfig cfg, bool isNvidia)
+        {
+            // D3D12 Agility SDK is always required on every GPU
+            if (!IsComponentVerified(Components[0])) return false;
+            if (!isNvidia) return true;
+
+            string up = (cfg != null && cfg.Settings != null && cfg.Settings.ContainsKey("upscaler")) ? cfg.Settings["upscaler"] : "dlss";
+            string fg = (cfg != null && cfg.Settings != null && cfg.Settings.ContainsKey("frame_generator")) ? cfg.Settings["frame_generator"] : "dlss";
+            string fgMult = (cfg != null && cfg.Settings != null && cfg.Settings.ContainsKey("frame_generation")) ? cfg.Settings["frame_generation"] : "off";
+
+            if (string.Equals(up, "dlss", StringComparison.OrdinalIgnoreCase) && !IsComponentVerified(Components[1]))
+                return false;
+            if (string.Equals(fg, "dlss", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fgMult, "off", StringComparison.OrdinalIgnoreCase)
+                && !IsComponentVerified(Components[4]))
+                return false;
+            return true;
+        }
+
         public static bool AllCoreRuntimesVerified()
         {
             for (int i = 0; i < Components.Length; i++)
@@ -1684,6 +1850,788 @@ namespace FrdApp
                 }
             }
             return ent;
+        }
+    }
+
+    // =====================================================================
+    //  PRE-LAUNCH SELF-HEALING & CRASH DIAGNOSTICS
+    // =====================================================================
+
+    public static class FrdLaunchGuard
+    {
+        public static bool PreLaunchHeal(FrdConfig cfg, DeviceSpec device, Action<string> log, out bool trueKeysWindowMouse)
+        {
+            trueKeysWindowMouse = false;
+            FrdPaths.EnsureDirectories();
+
+            // 1. Terminate any zombie FRD-Core processes holding file/save/cache locks
+            try
+            {
+                Process[] stale = Process.GetProcessesByName("FRD-Core");
+                if (stale != null && stale.Length > 0)
+                {
+                    if (log != null) log("[FRD Guard] Closing " + stale.Length + " hung FRD-Core background instance(s)...");
+                    foreach (Process sp in stale)
+                    {
+                        try { sp.Kill(); sp.WaitForExit(2000); } catch { }
+                    }
+                    Thread.Sleep(250);
+                }
+            }
+            catch { }
+
+            // 2. Clean stale neural-rendering lock files left by abnormal exits
+            string[] locks = new string[]
+            {
+                Path.Combine(FrdPaths.TitleDataDir, "nr-session.lock"),
+                Path.Combine(FrdPaths.TitleDataDir, "nr-session.owner")
+            };
+            foreach (string lf in locks)
+            {
+                try
+                {
+                    if (File.Exists(lf))
+                    {
+                        FileInfo fi = new FileInfo(lf);
+                        if (fi.Length == 0) File.Delete(lf);
+                    }
+                }
+                catch { }
+            }
+
+            // 3. Clear ReadOnly attributes on savegames & storage so progress ALWAYS saves
+            FrdSaves.ClearReadOnlyRecursive(FrdPaths.SavesDir);
+            FrdSaves.ClearReadOnlyRecursive(FrdPaths.StorageDir);
+
+            // 4. Sanitize settings.ini & bindings.ini against NUL bytes and force fresh atomic flush
+            if (File.Exists(FrdPaths.BindingsIni))
+            {
+                try
+                {
+                    string bText = File.ReadAllText(FrdPaths.BindingsIni, Encoding.UTF8);
+                    if (bText.IndexOf('\0') >= 0)
+                        FrdStorage.WriteFileAtomic(FrdPaths.BindingsIni, bText.Replace("\0", ""));
+                }
+                catch { }
+            }
+
+            // 5. Auto-fallback upscaler/frame_generator on non-NVIDIA GPUs if config had 'dlss'
+            if (device != null && !device.IsNvidia && cfg != null && cfg.Settings != null)
+            {
+                bool healedVendor = false;
+                string up;
+                if (cfg.Settings.TryGetValue("upscaler", out up) && string.Equals(up, "dlss", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.Settings["upscaler"] = "fsr";
+                    healedVendor = true;
+                }
+                string fg;
+                if (cfg.Settings.TryGetValue("frame_generator", out fg) && string.Equals(fg, "dlss", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.Settings["frame_generator"] = "fsr";
+                    healedVendor = true;
+                }
+                if (healedVendor && log != null)
+                    log("[FRD Guard] Adjusted upscaler/FG from DLSS to FSR for non-NVIDIA GPU.");
+            }
+
+            FrdStorage.Save(cfg);
+
+            // 6. Detect TrueKeys loader conflict in GameDir (requires LARP_MOUSE_RAW_THREAD=0)
+            if (cfg != null && !string.IsNullOrEmpty(cfg.GameDir))
+            {
+                try
+                {
+                    string tkIni = Path.Combine(cfg.GameDir, "truekeys.ini");
+                    string ffxOrig = Path.Combine(cfg.GameDir, "amd_fidelityfx_loader_xbox_original.dll");
+                    string ffxAct = Path.Combine(cfg.GameDir, "amd_fidelityfx_loader_xbox.dll");
+                    if (File.Exists(tkIni) && File.Exists(ffxOrig) && File.Exists(ffxAct))
+                    {
+                        FileInfo a = new FileInfo(ffxOrig);
+                        FileInfo b = new FileInfo(ffxAct);
+                        if (a.Length > 0 && b.Length > 0 && a.Length != b.Length)
+                        {
+                            trueKeysWindowMouse = true;
+                            if (log != null) log("[FRD Guard] TrueKeys detected — enabled window mouse compatibility (LARP_MOUSE_RAW_THREAD=0).");
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 7. Rolling automatic savegame backup (at most once every 20 minutes when saves exist)
+            try
+            {
+                FrdSaves.CreateRollingAutoBackup();
+            }
+            catch { }
+
+            return Directory.Exists(FrdPaths.ShaderReplaceDir);
+        }
+
+        public static string ReadCrashTail(int maxLines)
+        {
+            if (!File.Exists(FrdPaths.CrashesLog)) return "";
+            try
+            {
+                string[] lines = File.ReadAllLines(FrdPaths.CrashesLog, Encoding.UTF8);
+                if (lines.Length == 0) return "";
+                int start = Math.Max(0, lines.Length - maxLines);
+                StringBuilder sb = new StringBuilder();
+                for (int i = start; i < lines.Length; i++)
+                {
+                    string t = lines[i].Trim();
+                    if (t.Length > 0) sb.AppendLine(FrdReEngine.SanitizeLog(t));
+                }
+                return sb.ToString().Trim();
+            }
+            catch { return ""; }
+        }
+    }
+
+    // =====================================================================
+    //  SAVEGAME PROGRESS & IMPORT / BACKUP MANAGER
+    // =====================================================================
+
+    public class SaveSlotInfo
+    {
+        public string SlotId;
+        public string DisplayLabel;
+        public string ContainerPath;
+        public int VersionNumber;
+        public long SizeBytes;
+        public DateTime LastModifiedLocal;
+        public bool IsStorySlot;
+    }
+
+    public static class FrdSaves
+    {
+        public const string DefaultProfileDir = "0009000000000001";
+        public const string DefaultTitleGuidDir = "00000000-0000-0000-0000-00007952987a";
+
+        public static void ClearReadOnlyRecursive(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            try
+            {
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        FileAttributes a = File.GetAttributes(f);
+                        if ((a & FileAttributes.ReadOnly) != 0)
+                            File.SetAttributes(f, a & ~FileAttributes.ReadOnly);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        public static string ResolveActiveTitleContainerRoot()
+        {
+            FrdPaths.EnsureDirectories();
+            try
+            {
+                foreach (string prof in Directory.GetDirectories(FrdPaths.SavesDir))
+                {
+                    foreach (string title in Directory.GetDirectories(prof))
+                    {
+                        foreach (string entry in Directory.GetDirectories(title))
+                        {
+                            string nm = Path.GetFileName(entry);
+                            if (nm.StartsWith("SARC", StringComparison.OrdinalIgnoreCase) || nm.StartsWith("Player", StringComparison.OrdinalIgnoreCase))
+                                return title;
+                        }
+                    }
+                }
+            }
+            catch { }
+            string def = Path.Combine(FrdPaths.SavesDir, Path.Combine(DefaultProfileDir, DefaultTitleGuidDir));
+            Directory.CreateDirectory(def);
+            return def;
+        }
+
+        public static List<SaveSlotInfo> ScanSlots()
+        {
+            List<SaveSlotInfo> list = new List<SaveSlotInfo>();
+            if (!Directory.Exists(FrdPaths.SavesDir)) return list;
+
+            try
+            {
+                foreach (string prof in Directory.GetDirectories(FrdPaths.SavesDir))
+                {
+                    foreach (string title in Directory.GetDirectories(prof))
+                    {
+                        foreach (string container in Directory.GetDirectories(title))
+                        {
+                            SaveSlotInfo slot = ParseContainer(container);
+                            if (slot != null) list.Add(slot);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            list.Sort(delegate(SaveSlotInfo a, SaveSlotInfo b)
+            {
+                if (a.IsStorySlot != b.IsStorySlot) return a.IsStorySlot ? -1 : 1;
+                return b.LastModifiedLocal.CompareTo(a.LastModifiedLocal);
+            });
+            return list;
+        }
+
+        private static SaveSlotInfo ParseContainer(string containerDir)
+        {
+            string folder = Path.GetFileName(containerDir);
+            if (string.IsNullOrEmpty(folder) || folder.EndsWith(".gone", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            int tilde = folder.LastIndexOf('~');
+            if (tilde > 0 && folder.Length - tilde - 1 == 16)
+            {
+                int bestVer = -1;
+                string bestVerDir = null;
+                foreach (string sub in Directory.GetDirectories(containerDir))
+                {
+                    string vn = Path.GetFileName(sub);
+                    if (vn.Length >= 2 && (vn[0] == 'v' || vn[0] == 'V') && vn.IndexOf('.') < 0)
+                    {
+                        int num;
+                        if (int.TryParse(vn.Substring(1), out num) && num > bestVer)
+                        {
+                            string mf = Path.Combine(sub, "manifest");
+                            string b0 = Path.Combine(sub, "0");
+                            if (File.Exists(mf) && File.Exists(b0) && new FileInfo(b0).Length > 0)
+                            {
+                                bestVer = num;
+                                bestVerDir = sub;
+                            }
+                        }
+                    }
+                }
+                if (bestVerDir == null) return null;
+
+                string slotName = folder.Substring(0, tilde);
+                string disp = "";
+                ParseBinaryManifest(Path.Combine(bestVerDir, "manifest"), ref slotName, ref disp);
+
+                long totalBytes = 0;
+                DateTime newest = Directory.GetLastWriteTime(bestVerDir);
+                foreach (string f in Directory.GetFiles(bestVerDir))
+                {
+                    FileInfo fi = new FileInfo(f);
+                    totalBytes += fi.Length;
+                    if (fi.LastWriteTime > newest) newest = fi.LastWriteTime;
+                }
+
+                return new SaveSlotInfo
+                {
+                    SlotId = slotName,
+                    DisplayLabel = disp,
+                    ContainerPath = containerDir,
+                    VersionNumber = bestVer,
+                    SizeBytes = totalBytes,
+                    LastModifiedLocal = newest,
+                    IsStorySlot = slotName.StartsWith("SARC", StringComparison.OrdinalIgnoreCase)
+                };
+            }
+
+            if (folder.StartsWith("SARC", StringComparison.OrdinalIgnoreCase) || string.Equals(folder, "Player", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] files = Directory.GetFiles(containerDir);
+                if (files.Length == 0) return null;
+                long total = 0;
+                DateTime newest = Directory.GetLastWriteTime(containerDir);
+                foreach (string f in files)
+                {
+                    FileInfo fi = new FileInfo(f);
+                    total += fi.Length;
+                    if (fi.LastWriteTime > newest) newest = fi.LastWriteTime;
+                }
+                if (total == 0) return null;
+                string disp = "";
+                string dispFile = Path.Combine(containerDir, ".display");
+                if (File.Exists(dispFile)) { try { disp = File.ReadAllText(dispFile, Encoding.UTF8).Trim(); } catch { } }
+                return new SaveSlotInfo
+                {
+                    SlotId = folder,
+                    DisplayLabel = disp,
+                    ContainerPath = containerDir,
+                    VersionNumber = 0,
+                    SizeBytes = total,
+                    LastModifiedLocal = newest,
+                    IsStorySlot = folder.StartsWith("SARC", StringComparison.OrdinalIgnoreCase)
+                };
+            }
+            return null;
+        }
+
+        private static void ParseBinaryManifest(string manifestPath, ref string name, ref string display)
+        {
+            try
+            {
+                byte[] b = File.ReadAllBytes(manifestPath);
+                int pos = 0;
+                List<string> fields = new List<string>();
+                while (pos + 4 <= b.Length && fields.Count < 4)
+                {
+                    int len = (int)BitConverter.ToUInt32(b, pos);
+                    pos += 4;
+                    if (len < 0 || pos + len > b.Length) break;
+                    fields.Add(Encoding.UTF8.GetString(b, pos, len));
+                    pos += len;
+                }
+                if (fields.Count >= 1 && fields[0].Length > 0) name = fields[0];
+                if (fields.Count >= 2) display = fields[1];
+            }
+            catch { }
+        }
+
+        public static string BuildVersionedContainerName(string slotName)
+        {
+            ulong hash = 0xcbf29ce484222325UL;
+            byte[] bytes = Encoding.UTF8.GetBytes(slotName);
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                hash ^= bytes[i];
+                hash *= 0x100000001b3UL;
+            }
+            StringBuilder safe = new StringBuilder();
+            for (int i = 0; i < bytes.Length && safe.Length < 100; i++)
+            {
+                byte c = bytes[i];
+                bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                if (ok) safe.Append((char)c);
+                else safe.AppendFormat("%{0:X2}", c);
+            }
+            return string.Format("{0}~{1:x16}", safe.ToString(), hash);
+        }
+
+        private static byte[] BuildBinaryManifest(string slotName, string display, string blobName)
+        {
+            string[] parts = new string[] { slotName, display ?? "", blobName ?? "save" };
+            using (MemoryStream ms = new MemoryStream())
+            using (BinaryWriter bw = new BinaryWriter(ms))
+            {
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    byte[] utf8 = Encoding.UTF8.GetBytes(parts[i]);
+                    bw.Write((uint)utf8.Length);
+                    bw.Write(utf8);
+                }
+                bw.Flush();
+                return ms.ToArray();
+            }
+        }
+
+        public static void CreateRollingAutoBackup()
+        {
+            List<SaveSlotInfo> slots = ScanSlots();
+            if (slots.Count == 0) return;
+            FrdPaths.EnsureDirectories();
+            string autoZip = Path.Combine(FrdPaths.SaveBackupsDir, "FRD-AutoBackup-Latest.zip");
+            if (File.Exists(autoZip))
+            {
+                TimeSpan age = DateTime.UtcNow - File.GetLastWriteTimeUtc(autoZip);
+                if (age.TotalMinutes < 20.0) return;
+                try { File.Delete(autoZip); } catch { return; }
+            }
+            CreateBackupArchiveTo(autoZip);
+        }
+
+        public static string CreateManualBackup()
+        {
+            FrdPaths.EnsureDirectories();
+            string zipPath = Path.Combine(FrdPaths.SaveBackupsDir, string.Format("FRD-Saves-{0:yyyyMMdd-HHmmss}.zip", DateTime.Now));
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            CreateBackupArchiveTo(zipPath);
+            return zipPath;
+        }
+
+        private static void CreateBackupArchiveTo(string zipPath)
+        {
+            using (FileStream fs = File.Create(zipPath))
+            using (ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                if (!Directory.Exists(FrdPaths.SavesDir)) return;
+                string root = FrdPaths.SavesDir.TrimEnd('\\', '/') + "\\";
+                foreach (string f in Directory.GetFiles(FrdPaths.SavesDir, "*", SearchOption.AllDirectories))
+                {
+                    if (f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                    string rel = f.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? f.Substring(root.Length) : Path.GetFileName(f);
+                    zip.CreateEntryFromFile(f, rel.Replace('\\', '/'), CompressionLevel.Fastest);
+                }
+            }
+        }
+
+        public static string ImportSaves(string sourcePath, out int importedContainers)
+        {
+            importedContainers = 0;
+            if (string.IsNullOrEmpty(sourcePath)) throw new ArgumentException("Source path is empty.");
+            FrdPaths.EnsureDirectories();
+
+            string backupPath = "";
+            if (ScanSlots().Count > 0)
+            {
+                try { backupPath = CreateManualBackup(); } catch { }
+            }
+
+            string tempExtract = null;
+            try
+            {
+                string scanRoot = sourcePath;
+                if (File.Exists(sourcePath))
+                {
+                    string ext = Path.GetExtension(sourcePath).ToLowerInvariant();
+                    if (ext == ".zip")
+                    {
+                        tempExtract = Path.Combine(Path.GetTempPath(), "frd-save-imp-" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(tempExtract);
+                        ZipFile.ExtractToDirectory(sourcePath, tempExtract);
+                        scanRoot = tempExtract;
+                    }
+                    else
+                    {
+                        importedContainers = ImportSingleRawBlob(sourcePath);
+                        ClearReadOnlyRecursive(FrdPaths.SavesDir);
+                        return backupPath;
+                    }
+                }
+
+                if (!Directory.Exists(scanRoot))
+                    throw new DirectoryNotFoundException("Save source not found: " + sourcePath);
+
+                List<string> foundContainers = new List<string>();
+                FindSaveContainersRecursive(scanRoot, foundContainers);
+
+                if (foundContainers.Count == 0)
+                {
+                    foreach (string f in Directory.GetFiles(scanRoot, "*", SearchOption.AllDirectories))
+                    {
+                        string fn = Path.GetFileNameWithoutExtension(f);
+                        if (fn.StartsWith("SARC", StringComparison.OrdinalIgnoreCase))
+                        {
+                            importedContainers += ImportSingleRawBlob(f);
+                        }
+                    }
+                }
+                else
+                {
+                    string targetTitleRoot = ResolveActiveTitleContainerRoot();
+                    foreach (string cDir in foundContainers)
+                    {
+                        string name = Path.GetFileName(cDir);
+                        string dst = Path.Combine(targetTitleRoot, name);
+                        if (Directory.Exists(dst)) Directory.Delete(dst, true);
+                        CopyDirectoryWritable(cDir, dst);
+                        importedContainers++;
+                    }
+                }
+
+                if (importedContainers == 0)
+                    throw new InvalidOperationException("No valid SARC / Player save containers found in selected file or folder.");
+
+                ClearReadOnlyRecursive(FrdPaths.SavesDir);
+                return backupPath;
+            }
+            finally
+            {
+                if (tempExtract != null && Directory.Exists(tempExtract))
+                {
+                    try { Directory.Delete(tempExtract, true); } catch { }
+                }
+            }
+        }
+
+        private static int ImportSingleRawBlob(string filePath)
+        {
+            FileInfo fi = new FileInfo(filePath);
+            if (!fi.Exists || fi.Length == 0) return 0;
+            string stem = Path.GetFileNameWithoutExtension(fi.Name).ToUpperInvariant();
+            string slotName = stem.StartsWith("SARC") && stem.Length >= 8 ? stem.Substring(0, 8) : "SARC0001";
+            string targetTitle = ResolveActiveTitleContainerRoot();
+            string containerName = BuildVersionedContainerName(slotName);
+            string containerDir = Path.Combine(targetTitle, containerName);
+            int nextVer = 1;
+            if (Directory.Exists(containerDir))
+            {
+                foreach (string sub in Directory.GetDirectories(containerDir))
+                {
+                    string vn = Path.GetFileName(sub);
+                    int n;
+                    if (vn.Length > 1 && (vn[0] == 'v' || vn[0] == 'V') && int.TryParse(vn.Substring(1), out n) && n >= nextVer)
+                        nextVer = n + 1;
+                }
+            }
+            string verDir = Path.Combine(containerDir, "v" + nextVer);
+            Directory.CreateDirectory(verDir);
+            File.Copy(filePath, Path.Combine(verDir, "0"), true);
+            File.WriteAllBytes(Path.Combine(verDir, "blobs"), BitConverter.GetBytes((uint)1));
+            File.WriteAllBytes(Path.Combine(verDir, "manifest"), BuildBinaryManifest(slotName, "Imported Save", "save"));
+            return 1;
+        }
+
+        private static void FindSaveContainersRecursive(string dir, List<string> results)
+        {
+            string name = Path.GetFileName(dir.TrimEnd('\\', '/'));
+            if (IsSaveContainerFolderName(name))
+            {
+                results.Add(dir);
+                return;
+            }
+            foreach (string sub in Directory.GetDirectories(dir))
+                FindSaveContainersRecursive(sub, results);
+        }
+
+        private static bool IsSaveContainerFolderName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.EndsWith(".gone", StringComparison.OrdinalIgnoreCase)) return false;
+            int tilde = name.LastIndexOf('~');
+            if (tilde > 0 && name.Length - tilde - 1 == 16)
+            {
+                string prefix = name.Substring(0, tilde);
+                return prefix.StartsWith("SARC", StringComparison.OrdinalIgnoreCase)
+                    || prefix.StartsWith("Player", StringComparison.OrdinalIgnoreCase)
+                    || prefix.StartsWith("Settings", StringComparison.OrdinalIgnoreCase);
+            }
+            if ((name.StartsWith("SARC", StringComparison.OrdinalIgnoreCase) && name.Length == 8)
+                || string.Equals(name, "Player", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static void CopyDirectoryWritable(string src, string dst)
+        {
+            Directory.CreateDirectory(dst);
+            foreach (string f in Directory.GetFiles(src))
+            {
+                string target = Path.Combine(dst, Path.GetFileName(f));
+                File.Copy(f, target, true);
+                try
+                {
+                    File.SetAttributes(target, FileAttributes.Normal);
+                    File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(f));
+                }
+                catch { }
+            }
+            foreach (string sub in Directory.GetDirectories(src))
+            {
+                CopyDirectoryWritable(sub, Path.Combine(dst, Path.GetFileName(sub)));
+            }
+        }
+    }
+
+    // =====================================================================
+    //  MODS INSTALLER & MANAGER (.dll, .asi, .zip + ViceHook support)
+    // =====================================================================
+
+    public class ModItemInfo
+    {
+        public string DisplayName;
+        public string FullPath;
+        public string Kind;
+        public bool Enabled;
+        public bool ViaViceHook;
+        public long SizeBytes;
+    }
+
+    public static class FrdMods
+    {
+        private static readonly string[] BlockedRuntimePrefixes = new string[]
+        {
+            "nvngx_dlss", "libxess", "sl.", "amd_fidelityfx_"
+        };
+
+        private static readonly HashSet<string> BlockedExactNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "d3d12core.dll", "sdl3.dll", "vise_core.dll", "xinput1_4.dll",
+            "mfgunlocker.dll", "kernel32.dll", "ntdll.dll", "user32.dll"
+        };
+
+        public static bool IsBlockedRuntimeBinary(string fileName)
+        {
+            string lower = (fileName ?? "").Trim().ToLowerInvariant();
+            if (lower.Length == 0 || lower.EndsWith(".exe")) return true;
+            if (BlockedExactNames.Contains(lower)) return true;
+            for (int i = 0; i < BlockedRuntimePrefixes.Length; i++)
+            {
+                if (lower.StartsWith(BlockedRuntimePrefixes[i]) && lower.EndsWith(".dll"))
+                    return true;
+            }
+            return false;
+        }
+
+        public static List<ModItemInfo> ScanMods()
+        {
+            FrdPaths.EnsureDirectories();
+            List<ModItemInfo> items = new List<ModItemInfo>();
+            bool hasViceHook = false;
+
+            foreach (string f in Directory.GetFiles(FrdPaths.ModsDir))
+            {
+                string fn = Path.GetFileName(f);
+                bool enabled = true;
+                string baseName = fn;
+                if (fn.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    baseName = fn.Substring(0, fn.Length - 9);
+                    enabled = false;
+                }
+                else if (fn.EndsWith(".off", StringComparison.OrdinalIgnoreCase))
+                {
+                    baseName = fn.Substring(0, fn.Length - 4);
+                    enabled = false;
+                }
+                string ext = Path.GetExtension(baseName).ToLowerInvariant();
+                if (ext != ".dll" && ext != ".asi") continue;
+                if (IsBlockedRuntimeBinary(baseName)) continue;
+
+                if (enabled && string.Equals(baseName, "vicehook.dll", StringComparison.OrdinalIgnoreCase))
+                    hasViceHook = true;
+
+                items.Add(new ModItemInfo
+                {
+                    DisplayName = baseName,
+                    FullPath = f,
+                    Kind = ext == ".asi" ? "ASI" : "DLL",
+                    Enabled = enabled,
+                    SizeBytes = new FileInfo(f).Length
+                });
+            }
+
+            if (Directory.Exists(FrdPaths.DisabledModsDir))
+            {
+                foreach (string f in Directory.GetFiles(FrdPaths.DisabledModsDir))
+                {
+                    string fn = Path.GetFileName(f);
+                    string ext = Path.GetExtension(fn).ToLowerInvariant();
+                    if (ext != ".dll" && ext != ".asi") continue;
+                    if (IsBlockedRuntimeBinary(fn)) continue;
+                    items.Add(new ModItemInfo
+                    {
+                        DisplayName = fn,
+                        FullPath = f,
+                        Kind = ext == ".asi" ? "ASI" : "DLL",
+                        Enabled = false,
+                        SizeBytes = new FileInfo(f).Length
+                    });
+                }
+            }
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (hasViceHook && items[i].Kind == "ASI")
+                    items[i].ViaViceHook = true;
+            }
+
+            items.Sort(delegate(ModItemInfo a, ModItemInfo b)
+            {
+                if (a.Enabled != b.Enabled) return a.Enabled ? -1 : 1;
+                return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+            });
+            return items;
+        }
+
+        public static int InstallModPackage(string sourceFile)
+        {
+            FrdPaths.EnsureDirectories();
+            string ext = Path.GetExtension(sourceFile).ToLowerInvariant();
+            if (ext == ".dll" || ext == ".asi")
+            {
+                string fn = Path.GetFileName(sourceFile);
+                if (IsBlockedRuntimeBinary(fn))
+                    throw new InvalidOperationException("Cannot install core engine runtime DLL as a mod: " + fn);
+                string dst = Path.Combine(FrdPaths.ModsDir, fn);
+                File.Copy(sourceFile, dst, true);
+                try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+                return 1;
+            }
+            if (ext == ".zip")
+            {
+                int installed = 0;
+                using (ZipArchive zip = ZipFile.OpenRead(sourceFile))
+                {
+                    string modRootPrefix = null;
+                    foreach (ZipArchiveEntry e in zip.Entries)
+                    {
+                        if (string.IsNullOrEmpty(e.Name)) continue;
+                        string entryExt = Path.GetExtension(e.Name).ToLowerInvariant();
+                        if ((entryExt == ".dll" || entryExt == ".asi") && !IsBlockedRuntimeBinary(e.Name))
+                        {
+                            string norm = e.FullName.Replace('\\', '/');
+                            int slash = norm.LastIndexOf('/');
+                            string dirPrefix = slash >= 0 ? norm.Substring(0, slash + 1) : "";
+                            if (modRootPrefix == null || dirPrefix.Length < modRootPrefix.Length)
+                                modRootPrefix = dirPrefix;
+                        }
+                    }
+                    if (modRootPrefix == null)
+                        throw new InvalidOperationException("ZIP archive does not contain any .dll or .asi mod files.");
+
+                    string modsRootFull = Path.GetFullPath(FrdPaths.ModsDir).TrimEnd('\\') + "\\";
+                    foreach (ZipArchiveEntry e in zip.Entries)
+                    {
+                        if (string.IsNullOrEmpty(e.Name)) continue;
+                        string norm = e.FullName.Replace('\\', '/');
+                        if (modRootPrefix.Length > 0 && !norm.StartsWith(modRootPrefix, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        string rel = norm.Substring(modRootPrefix.Length).TrimStart('/');
+                        if (rel.Length == 0 || rel.Contains("..")) continue;
+
+                        string entryExt = Path.GetExtension(e.Name).ToLowerInvariant();
+                        if (entryExt == ".exe" || entryExt == ".bat" || entryExt == ".cmd" || entryExt == ".ps1" || entryExt == ".vbs")
+                            continue;
+                        if (IsBlockedRuntimeBinary(e.Name)) continue;
+
+                        string dst = Path.GetFullPath(Path.Combine(FrdPaths.ModsDir, rel.Replace('/', '\\')));
+                        if (!dst.StartsWith(modsRootFull, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        string dstDir = Path.GetDirectoryName(dst);
+                        if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
+                        e.ExtractToFile(dst, true);
+                        try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+                        if (entryExt == ".dll" || entryExt == ".asi")
+                            installed++;
+                    }
+                }
+                if (installed == 0)
+                    throw new InvalidOperationException("ZIP archive does not contain any .dll or .asi mod files.");
+                return installed;
+            }
+            throw new InvalidOperationException("Unsupported mod package format: " + ext);
+        }
+
+        public static void ToggleMod(ModItemInfo item)
+        {
+            if (item == null || !File.Exists(item.FullPath)) return;
+            FrdPaths.EnsureDirectories();
+            if (item.Enabled)
+            {
+                string dst = Path.Combine(FrdPaths.DisabledModsDir, item.DisplayName);
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(item.FullPath, dst);
+            }
+            else
+            {
+                string dst = Path.Combine(FrdPaths.ModsDir, item.DisplayName);
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(item.FullPath, dst);
+            }
+        }
+
+        public static void DeleteMod(ModItemInfo item)
+        {
+            if (item == null || !File.Exists(item.FullPath)) return;
+            try
+            {
+                File.SetAttributes(item.FullPath, FileAttributes.Normal);
+                File.Delete(item.FullPath);
+            }
+            catch { }
         }
     }
 }

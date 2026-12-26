@@ -18,12 +18,12 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("FRD Engine")]
-[assembly: AssemblyDescription("FRD Engine — Smart Hardware Auto-Tuner, Bilingual Control Center & Signed Updater")]
+[assembly: AssemblyDescription("FRD Engine — GTA VI Vice Edition Control Center, Live Tuner, Save & Mod Manager")]
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 namespace FrdApp
 {
@@ -47,7 +47,7 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "1.6.0";
+        public const string AppVersion = "1.7.0";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
@@ -55,6 +55,9 @@ namespace FrdApp
         private FrdConfig _cfg;
         private DeviceSpec _device;
         private Process _activeProcess;
+        private DateTime _processStartUtc;
+        private bool _stoppingSafely;
+        private FileSystemWatcher _iniWatcher;
         private bool _displaySwitched;
         private FrdNative.DEVMODEW _originalDisplay;
         private bool _loading;
@@ -95,26 +98,31 @@ namespace FrdApp
         private RadioButton _rbPeak;
         private ComboBox _cmbConsole;
         private ComboBox _cmbResolution;
+        private ComboBox _cmbDisplayMode;
         private CheckBox _chkSkipIntro;
         private CheckBox _chkAutoMin;
         private CheckBox _chkAutoDldsr;
         private CheckBox _chkSmartCulling;
+        private CheckBox _chkUnlockAddons;
         private Button _btnPlay;
         private Button _btnPrepare;
         private TextBlock _tileCpuValue, _tileCpuSub, _tileGpuValue, _tileGpuSub, _tileDispValue, _tileDispSub, _tileRtValue, _tileRtSub;
 
         // Graphics
-        private ComboBox _cmbUpscaler, _cmbUpscalerMode, _cmbDlssPreset, _cmbFrameRate, _cmbFrameGen, _cmbFrameGenerator, _cmbReflex;
-        private CheckBox _chkFrameWarp, _chkRayRecon;
-        private ComboBox _cmbTextureDetail, _cmbBvh, _cmbSmallCull, _cmbLodScale, _cmbDrawScale, _cmbCrowd, _cmbTraffic;
-        private ComboBox _cmbSubrender, _cmbThinThreads, _cmbDstorageGb;
-        private CheckBox _chkMotionBlur, _chkHeatHaze, _chkPerfOverlay, _chkFramePacing, _chkRainFix;
+        private ComboBox _cmbUpscaler, _cmbUpscalerMode, _cmbSharpening, _cmbSharpener, _cmbDlssPreset, _cmbFrameRate, _cmbFrameGen, _cmbFrameGenerator, _cmbReflex;
+        private CheckBox _chkFrameWarp, _chkRayRecon, _chkNeuralRender, _chkVsync;
+        private ComboBox _cmbTextureDetail, _cmbColorFilter, _cmbBvh, _cmbShadowQuality, _cmbVolumetrics, _cmbSmallCull, _cmbLodScale, _cmbDrawScale, _cmbCrowd, _cmbTraffic;
+        private CheckBox _chkAniso16, _chkFullReflections;
+        private ComboBox _cmbSubrender, _cmbInflateMb;
+        private CheckBox _chkMotionBlur, _chkHeatHaze, _chkPerfOverlay, _chkFramePacing, _chkRainFix, _chkAsyncCompute;
 
         // Controls (locked structured presets — no raw text editing)
         private ComboBox _cmbDsInput, _cmbDsTriggers, _cmbMouseSens;
         private CheckBox _chkDsHaptics, _chkMenuMouse, _chkKeyboardDriving;
 
-        // Other pages
+        // Saves, Mods & Other pages
+        private StackPanel _savesListPanel;
+        private TextBlock _lblSavesSummary;
         private StackPanel _modsListPanel;
         private CheckBox _chkDisableAllMods;
         private StackPanel _runtimesPanel;
@@ -209,6 +217,7 @@ namespace FrdApp
 
             LoadWindowIcon();
             RebuildAllUi(0);
+            StartLiveSettingsWatcher();
 
             Closing += OnWindowClosing;
             StateChanged += delegate
@@ -247,6 +256,7 @@ namespace FrdApp
             LoadConfigToControls();
             _loading = false;
 
+            RefreshSavesList();
             RefreshModsList();
             RefreshPcSetupPanel();
             RefreshDashboard();
@@ -284,56 +294,68 @@ namespace FrdApp
             {
                 Width = size,
                 Height = size,
-                CornerRadius = new CornerRadius(size * 0.28),
+                CornerRadius = new CornerRadius(size * 0.26),
                 ClipToBounds = true,
                 FlowDirection = FlowDirection.LeftToRight,
-                BorderBrush = Tint(B("#FFFFFF"), 0.22),
-                BorderThickness = new Thickness(1),
-                Background = new LinearGradientBrush(C("#FF2E93"), C("#1E1B4B"), new Point(0, 0), new Point(1, 1))
+                BorderBrush = new LinearGradientBrush(C("#FF2E93"), C("#0EA5E9"), new Point(0, 0), new Point(1, 1)),
+                BorderThickness = new Thickness(1.3),
+                Background = new LinearGradientBrush(C("#0E152D"), C("#220C2C"), new Point(0, 0), new Point(1, 1))
             };
             Viewbox vb = new Viewbox { Stretch = Stretch.Uniform };
             Canvas cv = new Canvas { Width = 40, Height = 40 };
 
-            // Sliced sunset orb
+            // Sliced Vice sunset orb
             System.Windows.Shapes.Ellipse sun = new System.Windows.Shapes.Ellipse
             {
-                Width = 24,
-                Height = 24,
+                Width = 22,
+                Height = 22,
                 Fill = new LinearGradientBrush(C("#FFD166"), C("#FF2E93"), new Point(0.5, 0), new Point(0.5, 1))
             };
-            Canvas.SetLeft(sun, 8);
-            Canvas.SetTop(sun, 7);
+            Canvas.SetLeft(sun, 11);
+            Canvas.SetTop(sun, 6);
             cv.Children.Add(sun);
 
-            // Horizon scanline slices
-            double[] cuts = new double[] { 22.5, 25.5, 28.2 };
+            double[] cuts = new double[] { 20.5, 23.2, 25.8 };
             for (int i = 0; i < cuts.Length; i++)
             {
-                System.Windows.Shapes.Rectangle cut = new System.Windows.Shapes.Rectangle { Width = 28, Height = 1.4, Fill = B("#1A1338") };
-                Canvas.SetLeft(cut, 6);
+                System.Windows.Shapes.Rectangle cut = new System.Windows.Shapes.Rectangle { Width = 26, Height = 1.2, Fill = B("#180E2A") };
+                Canvas.SetLeft(cut, 9);
                 Canvas.SetTop(cut, cuts[i]);
                 cv.Children.Add(cut);
             }
 
-            // Palm silhouette
+            // Right palm silhouette accent
             System.Windows.Shapes.Path palm = new System.Windows.Shapes.Path
             {
                 Fill = B("#070A17"),
+                Opacity = 0.9,
                 Data = Geometry.Parse(
-                    "M 17,36 C 17.5,29 19,23 21,17 L 23.2,17.4 C 21.4,23.4 20.3,29.5 20.2,36 Z " +
-                    "M 21.8,17.2 C 17,13.5 11.5,14.2 8.5,17.2 C 12.5,16.2 17,16.5 21,18.2 Z " +
-                    "M 22,16.8 C 18.5,10.8 13.5,9.5 10,11 C 14,11.4 18,13.2 21.4,17.2 Z " +
-                    "M 22.3,16.8 C 23,10.5 27.5,8.5 31.8,10.2 C 27.8,10.8 24.5,13 22.6,17.2 Z " +
-                    "M 22.6,17.3 C 27,13.5 32.5,14 35,17.4 C 31,16.2 26.8,16.5 22.5,18.3 Z " +
-                    "M 22.4,18 C 26.5,17.6 30.8,19.8 32.5,23 C 29.2,20.8 25.8,19.5 22,19 Z")
+                    "M 28.5,32 C 29,27 30,22.5 31.6,18.8 L 32.8,19.1 C 31.4,23 30.6,27.2 30.2,32 Z " +
+                    "M 32,19 C 29,16.5 25.5,17 23.5,19 C 26,18.3 29,18.5 31.6,19.8 Z " +
+                    "M 32.2,18.8 C 33,15.2 35.8,14.2 38.4,15.4 C 36,15.8 33.8,17 32.5,19.2 Z")
             };
             cv.Children.Add(palm);
 
-            // Neon cyan horizon line
-            System.Windows.Shapes.Rectangle horizon = new System.Windows.Shapes.Rectangle { Width = 40, Height = 2, Fill = B("#00E5FF"), Opacity = 0.85 };
-            Canvas.SetLeft(horizon, 0);
-            Canvas.SetTop(horizon, 34);
+            // Neon coastal horizon bar
+            System.Windows.Shapes.Rectangle horizon = new System.Windows.Shapes.Rectangle
+            {
+                Width = 34,
+                Height = 1.6,
+                Fill = new LinearGradientBrush(C("#00E5FF"), C("#FF2E93"), new Point(0, 0), new Point(1, 0))
+            };
+            Canvas.SetLeft(horizon, 3);
+            Canvas.SetTop(horizon, 31.5);
             cv.Children.Add(horizon);
+
+            // Bold Aerodynamic Italic 'F' Monogram (matches FRD.ico & In-Game F10 Side Menu [F] emblem!)
+            System.Windows.Shapes.Path fMark = new System.Windows.Shapes.Path
+            {
+                Fill = Brushes.White,
+                Stroke = B("#38BDF8"),
+                StrokeThickness = 0.7,
+                Data = Geometry.Parse("M 13,9.5 L 30.5,9.5 L 28.2,15.2 L 17.6,15.2 L 16,19.6 L 25.6,19.6 L 23.6,24.6 L 14.2,24.6 L 11.4,33 L 5.8,33 Z")
+            };
+            cv.Children.Add(fMark);
 
             vb.Child = cv;
             badge.Child = vb;
@@ -342,115 +364,194 @@ namespace FrdApp
 
         private UIElement CreateViceHeroPanorama()
         {
-            // Crisp architectural Vice City coastal dusk horizon (non-intrusive, positioned behind hero content)
+            // GTA VI / Vice City Leonida Key-Art Vector Composition (crisp at 4K DPI)
             Viewbox vb = new Viewbox
             {
-                Width = 390,
-                Height = 175,
+                Width = 455,
+                Height = 195,
                 Stretch = Stretch.Uniform,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(60, -10, 0, -24),
-                Opacity = 0.36,
+                Margin = new Thickness(40, -16, 0, -24),
+                Opacity = 0.82,
                 IsHitTestVisible = false,
                 FlowDirection = FlowDirection.LeftToRight
             };
 
-            Canvas cv = new Canvas { Width = 430, Height = 185, ClipToBounds = true };
+            Canvas cv = new Canvas { Width = 470, Height = 195, ClipToBounds = true };
 
-            // 1. Sliced Synthwave / Miami Dusk Sun
+            // 1. Ambient Leonida Dusk Glow
             System.Windows.Shapes.Ellipse sunGlow = new System.Windows.Shapes.Ellipse
             {
-                Width = 176,
-                Height = 176,
-                Opacity = 0.25,
+                Width = 230,
+                Height = 200,
+                Opacity = 0.34,
                 Fill = new RadialGradientBrush(C("#FF2E93"), Colors.Transparent)
             };
-            Canvas.SetLeft(sunGlow, 126);
-            Canvas.SetTop(sunGlow, -8);
+            Canvas.SetLeft(sunGlow, 120);
+            Canvas.SetTop(sunGlow, -18);
             cv.Children.Add(sunGlow);
+
+            // 2. Sliced Miami Sunset Orb
+            LinearGradientBrush sunFill = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+            sunFill.GradientStops.Add(new GradientStop(C("#FFE066"), 0.0));
+            sunFill.GradientStops.Add(new GradientStop(C("#FF7A45"), 0.48));
+            sunFill.GradientStops.Add(new GradientStop(C("#FF2E93"), 0.85));
+            sunFill.GradientStops.Add(new GradientStop(C("#7C3AED"), 1.0));
 
             System.Windows.Shapes.Ellipse sun = new System.Windows.Shapes.Ellipse
             {
-                Width = 122,
-                Height = 122,
-                Fill = new LinearGradientBrush(C("#FFC857"), C("#FF2E93"), new Point(0.5, 0), new Point(0.5, 1))
+                Width = 136,
+                Height = 136,
+                Fill = sunFill,
+                Opacity = 0.88
             };
-            Canvas.SetLeft(sun, 153);
-            Canvas.SetTop(sun, 22);
+            Canvas.SetLeft(sun, 167);
+            Canvas.SetTop(sun, 14);
             cv.Children.Add(sun);
 
-            // Sun horizontal bands
-            double[] sliceY = new double[] { 92, 102, 111, 119, 126, 132 };
-            double[] sliceH = new double[] { 2.4, 3.2, 4.0, 4.8, 5.5, 6.2 };
+            double[] sliceY = new double[] { 92, 102, 111, 119, 127, 134 };
+            double[] sliceH = new double[] { 2.2, 3.0, 3.8, 4.6, 5.4, 6.2 };
             for (int i = 0; i < sliceY.Length; i++)
             {
-                System.Windows.Shapes.Rectangle band = new System.Windows.Shapes.Rectangle { Width = 140, Height = sliceH[i], Fill = B("#11132B") };
-                Canvas.SetLeft(band, 144);
+                System.Windows.Shapes.Rectangle band = new System.Windows.Shapes.Rectangle { Width = 154, Height = sliceH[i], Fill = B("#141230") };
+                Canvas.SetLeft(band, 158);
                 Canvas.SetTop(band, sliceY[i]);
                 cv.Children.Add(band);
             }
 
-            // 2. Ocean Drive / Biscayne Bay Skyline Silhouette
+            // 3. Monumental GTA "VI" Roman Numeral Crest in Center Sky
+            LinearGradientBrush viFill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            viFill.GradientStops.Add(new GradientStop(C("#FFF3B0"), 0.0));
+            viFill.GradientStops.Add(new GradientStop(C("#FF7A45"), 0.42));
+            viFill.GradientStops.Add(new GradientStop(C("#FF2E93"), 0.82));
+            viFill.GradientStops.Add(new GradientStop(C("#38BDF8"), 1.0));
+
+            System.Windows.Shapes.Path viMonument = new System.Windows.Shapes.Path
+            {
+                Fill = viFill,
+                Stroke = B("#FFFFFF"),
+                StrokeThickness = 1.3,
+                Opacity = 0.92,
+                Effect = new DropShadowEffect { Color = C("#FF2E93"), BlurRadius = 18, ShadowDepth = 0, Opacity = 0.65 },
+                Data = Geometry.Parse(
+                    // Sculpted 'V'
+                    "M 164,34 L 186,34 L 205,98 L 224,34 L 245,34 L 216,124 L 194,124 Z " +
+                    // Sculpted 'I'
+                    "M 253,34 L 275,34 L 275,124 L 253,124 Z")
+            };
+            cv.Children.Add(viMonument);
+
+            // Inner palm-frond cutout across the "VI" numerals (classic GTA VI motif!)
+            System.Windows.Shapes.Path viPalmCut = new System.Windows.Shapes.Path
+            {
+                Fill = B("#13112D"),
+                Opacity = 0.72,
+                Data = Geometry.Parse(
+                    "M 176,104 C 196,88 228,84 278,94 C 244,92 210,96 182,112 Z " +
+                    "M 188,82 C 212,68 242,66 278,74 C 246,74 216,78 194,90 Z")
+            };
+            cv.Children.Add(viPalmCut);
+
+            // 4. Ocean Drive Art-Deco Hotel Skyline & Lit Neon Windows
             System.Windows.Shapes.Path skyline = new System.Windows.Shapes.Path
             {
                 Fill = B("#090D1E"),
                 Data = Geometry.Parse(
-                    "M 0,145 L 28,145 L 28,122 L 48,122 L 48,134 L 62,134 L 62,102 L 86,102 L 86,145 " +
-                    "L 102,145 L 102,114 L 122,114 L 122,145 L 146,145 L 146,126 L 165,126 L 165,145 " +
-                    "L 262,145 L 262,118 L 284,118 L 284,96 L 306,96 L 306,128 L 322,128 L 322,108 " +
-                    "L 346,108 L 346,145 L 368,145 L 368,124 L 392,124 L 392,145 L 430,145 L 430,185 L 0,185 Z")
+                    "M 0,148 L 24,148 L 24,120 L 46,120 L 46,134 L 62,134 L 62,98 L 88,98 L 88,148 " +
+                    "L 104,148 L 104,112 L 126,112 L 126,148 L 146,148 L 146,126 L 166,126 L 166,148 " +
+                    "L 296,148 L 296,120 L 318,120 L 318,92 L 344,92 L 344,128 L 360,128 L 360,106 " +
+                    "L 386,106 L 386,148 L 404,148 L 404,122 L 430,122 L 430,148 L 470,148 L 470,195 L 0,195 Z")
             };
             cv.Children.Add(skyline);
 
-            // 3. Tall Left Miami Palm Tree Silhouette
+            // Art-Deco Neon Hotel Spire Strips
+            double[,] neonWindows = new double[,] { { 66, 103, 16, 2 }, { 66, 109, 16, 1.5 }, { 322, 97, 18, 2 }, { 322, 103, 18, 1.5 }, { 364, 111, 18, 2 } };
+            for (int i = 0; i < 5; i++)
+            {
+                System.Windows.Shapes.Rectangle nw = new System.Windows.Shapes.Rectangle
+                {
+                    Width = neonWindows[i, 2],
+                    Height = neonWindows[i, 3],
+                    Fill = (i % 2 == 0) ? B("#00E5FF") : B("#FF2E93"),
+                    Opacity = 0.85
+                };
+                Canvas.SetLeft(nw, neonWindows[i, 0]);
+                Canvas.SetTop(nw, neonWindows[i, 1]);
+                cv.Children.Add(nw);
+            }
+
+            // 5. Twin Framing Miami Palm Silhouettes
             System.Windows.Shapes.Path palmLeft = new System.Windows.Shapes.Path
             {
                 Fill = B("#060915"),
                 Data = Geometry.Parse(
-                    "M 104,152 C 107,118 116,86 131,58 L 136,59.5 C 122,88 115,119 113,152 Z " +
-                    "M 133,59 C 110,44 85,46 68,59 C 87,53 111,54 131,62 Z " +
-                    "M 134,58 C 118,34 94,27 74,34 C 95,35 115,44 132,60 Z " +
-                    "M 135,57 C 135,32 154,21 177,26 C 157,30 143,41 136,59 Z " +
-                    "M 136,59 C 158,43 184,46 199,61 C 180,54 157,55 135,63 Z " +
-                    "M 135,62 C 156,60 176,70 187,86 C 170,75 153,67 134,65 Z " +
-                    "M 131,62 C 112,62 93,72 82,88 C 98,77 114,69 132,65 Z")
+                    "M 110,152 C 113,116 123,82 139,52 L 144,53.5 C 129,83 121,117 119,152 Z " +
+                    "M 141,53 C 118,38 92,40 74,53 C 94,47 118,48 139,56 Z " +
+                    "M 142,52 C 126,28 102,21 82,28 C 103,29 123,38 140,54 Z " +
+                    "M 143,51 C 143,26 162,15 185,20 C 165,24 151,35 144,53 Z " +
+                    "M 144,53 C 166,37 192,40 207,55 C 188,48 165,49 143,57 Z " +
+                    "M 139,56 C 120,56 101,66 90,82 C 106,71 122,63 140,59 Z")
             };
             cv.Children.Add(palmLeft);
 
-            // 4. Leaning Right Miami Palm Tree Silhouette
             System.Windows.Shapes.Path palmRight = new System.Windows.Shapes.Path
             {
                 Fill = B("#060915"),
                 Data = Geometry.Parse(
-                    "M 332,152 C 327,125 318,100 305,78 L 301,79.5 C 313,101 320,126 324,152 Z " +
-                    "M 303,79 C 285,66 264,68 250,79 C 266,74 285,75 302,82 Z " +
-                    "M 303,78 C 292,58 273,53 257,59 C 274,60 289,67 302,80 Z " +
-                    "M 304,78 C 306,57 322,49 340,54 C 324,57 312,66 305,80 Z " +
-                    "M 305,80 C 323,68 344,71 356,83 C 340,77 322,78 305,83 Z")
+                    "M 356,152 C 351,122 340,94 326,70 L 322,71.5 C 335,95 343,123 347,152 Z " +
+                    "M 324,71 C 306,58 285,60 271,71 C 287,66 306,67 323,74 Z " +
+                    "M 324,70 C 313,50 294,45 278,51 C 295,52 310,59 323,72 Z " +
+                    "M 325,70 C 327,49 343,41 361,46 C 345,49 333,58 326,72 Z " +
+                    "M 326,72 C 344,60 365,63 377,75 C 361,69 343,70 326,75 Z")
             };
             cv.Children.Add(palmRight);
 
-            // 5. Neon Horizon & Bay Water Reflection Lines
-            System.Windows.Shapes.Rectangle horizonCyan = new System.Windows.Shapes.Rectangle { Width = 430, Height = 1.6, Fill = B("#00E5FF"), Opacity = 0.75 };
-            Canvas.SetLeft(horizonCyan, 0);
-            Canvas.SetTop(horizonCyan, 145);
-            cv.Children.Add(horizonCyan);
+            // 6. Vice City Sports Coupe Silhouette on Coastal Causeway + Taillight Glow
+            System.Windows.Shapes.Path coupe = new System.Windows.Shapes.Path
+            {
+                Fill = B("#050711"),
+                Stroke = B("#38BDF8"),
+                StrokeThickness = 0.8,
+                Data = Geometry.Parse(
+                    "M 192,147 L 196,140 L 212,138 L 226,131 L 250,131 L 264,138 L 278,141 L 280,147 Z")
+            };
+            cv.Children.Add(coupe);
+            System.Windows.Shapes.Rectangle tailLight = new System.Windows.Shapes.Rectangle { Width = 7, Height = 2.2, Fill = B("#FF2E93") };
+            Canvas.SetLeft(tailLight, 193);
+            Canvas.SetTop(tailLight, 141);
+            cv.Children.Add(tailLight);
+            System.Windows.Shapes.Rectangle headLight = new System.Windows.Shapes.Rectangle { Width = 6, Height = 2.0, Fill = B("#00E5FF") };
+            Canvas.SetLeft(headLight, 273);
+            Canvas.SetTop(headLight, 142);
+            cv.Children.Add(headLight);
 
-            double[] refW = new double[] { 112, 86, 62, 38 };
-            double[] refY = new double[] { 151, 157, 163, 169 };
+            // 7. Neon Causeway Horizon & Bay Reflections
+            System.Windows.Shapes.Rectangle horizonLine = new System.Windows.Shapes.Rectangle
+            {
+                Width = 470,
+                Height = 2.0,
+                Fill = new LinearGradientBrush(C("#00E5FF"), C("#FF2E93"), new Point(0, 0), new Point(1, 0)),
+                Opacity = 0.9
+            };
+            Canvas.SetLeft(horizonLine, 0);
+            Canvas.SetTop(horizonLine, 148);
+            cv.Children.Add(horizonLine);
+
+            double[] refW = new double[] { 146, 110, 78, 46 };
+            double[] refY = new double[] { 155, 162, 169, 176 };
             for (int i = 0; i < refW.Length; i++)
             {
                 System.Windows.Shapes.Rectangle r = new System.Windows.Shapes.Rectangle
                 {
                     Width = refW[i],
-                    Height = 1.8,
+                    Height = 2.0,
                     RadiusX = 1,
                     RadiusY = 1,
                     Fill = (i % 2 == 0) ? B("#FF2E93") : B("#00E5FF"),
-                    Opacity = 0.65 - (i * 0.12)
+                    Opacity = 0.72 - (i * 0.14)
                 };
-                Canvas.SetLeft(r, 214 - (refW[i] / 2.0));
+                Canvas.SetLeft(r, 235 - (refW[i] / 2.0));
                 Canvas.SetTop(r, refY[i]);
                 cv.Children.Add(r);
             }
@@ -538,7 +639,7 @@ namespace FrdApp
             updSp.Children.Add(_updatePillText);
             _updatePill.Child = updSp;
             _updatePill.Cursor = Cursors.Hand;
-            _updatePill.MouseLeftButtonUp += delegate { SelectTab(8); };
+            _updatePill.MouseLeftButtonUp += delegate { SelectTab(9); };
             WindowChrome.SetIsHitTestVisibleInChrome(_updatePill, true);
             Grid.SetColumn(_updatePill, 3);
             tg.Children.Add(_updatePill);
@@ -552,7 +653,7 @@ namespace FrdApp
             pillSp.Children.Add(_runtimePillText);
             _runtimePill.Child = pillSp;
             _runtimePill.Cursor = Cursors.Hand;
-            _runtimePill.MouseLeftButtonUp += delegate { SelectTab(4); };
+            _runtimePill.MouseLeftButtonUp += delegate { SelectTab(5); };
             WindowChrome.SetIsHitTestVisibleInChrome(_runtimePill, true);
             Grid.SetColumn(_runtimePill, 4);
             tg.Children.Add(_runtimePill);
@@ -599,10 +700,11 @@ namespace FrdApp
             AddNavPage(navStack, pagesHost, "\uE80F", T("الرئيسية واللعب", "Home & Play"), BuildPlayPage());
             AddNavPage(navStack, pagesHost, "\uE790", T("الرسوميات والأداء", "Graphics & Performance"), BuildGraphicsPage());
             AddNavPage(navStack, pagesHost, "\uE7FC", T("التحكم والأزرار", "Controls & Input"), BuildControlsPage());
-            AddNavPage(navStack, pagesHost, "\uEA86", T("الإضافات", "Mods Manager"), BuildModsPage());
+            AddNavPage(navStack, pagesHost, "\uE74E", T("ملفات الحفظ والتقدم", "Saves & Progress"), BuildSavesPage());
+            AddNavPage(navStack, pagesHost, "\uEA86", T("الإضافات والمودات", "Mods Manager"), BuildModsPage());
             AddNavPage(navStack, pagesHost, "\uE7B8", T("مكتبات التشغيل", "Runtime Libraries"), BuildRuntimesPage());
             AddNavPage(navStack, pagesHost, "\uE713", T("إعداد الجهاز", "PC Diagnostics"), BuildPcSetupPage());
-            navStack.Children.Add(new TextBlock { Text = T("أدوات متقدمة", "ADVANCED"), FontSize = 11, Foreground = TextDim, FontWeight = FontWeights.Bold, Margin = new Thickness(10, 12, 10, 8) });
+            navStack.Children.Add(new TextBlock { Text = T("أدوات متقدمة", "ADVANCED"), FontSize = 11, Foreground = TextDim, FontWeight = FontWeights.Bold, Margin = new Thickness(10, 10, 10, 6) });
             AddNavPage(navStack, pagesHost, "\uEBE8", T("الهندسة العكسية", "RE Studio"), BuildReStudioPage());
             AddNavPage(navStack, pagesHost, "\uE756", T("سجل المحرك", "Engine Log"), BuildConsolePage());
             AddNavPage(navStack, pagesHost, "\uE895", T("التحديثات وحول FRD", "Updates & About"), BuildAboutPage());
@@ -892,23 +994,29 @@ namespace FrdApp
             profCard.Child = ps;
             sp.Children.Add(profCard);
 
-            // ---- Quick settings ----
+            // ---- Quick settings (Instant Live Apply) ----
             Border qCard = CreateCard();
             StackPanel qs = new StackPanel();
-            qs.Children.Add(CreateSectionTitle("\uE9E9", T("إعدادات سريعة", "Quick Settings"), null));
-            UniformGrid combos = new UniformGrid { Columns = 2, Margin = new Thickness(-8, 0, -8, 6) };
+            qs.Children.Add(CreateSectionTitle("\uE9E9",
+                T("إعدادات سريعة (تطبيق فوري وتلقائي)", "Quick Settings (Instant Live Apply)"),
+                T("أي تغيير هنا يُحفظ ويُطبّق فوراً في المحرك بدون الحاجة لإعادة الضبط.", "Every change saves & hot-reloads immediately into the engine.")));
+            UniformGrid combos = new UniformGrid { Columns = 3, Margin = new Thickness(-8, 0, -8, 6) };
             _cmbConsole = CreateCombo(new string[] { "series-s", "series-x" });
-            combos.Children.Add(CreateStackedField(T("نموذج الكونسول", "Target Console Profile"), T("Series S أخف على الذاكرة، Series X لتفاصيل أعلى (12GB+)", "Series S saves VRAM; Series X unlocks higher base detail (12GB+)"), _cmbConsole));
+            combos.Children.Add(CreateStackedField(T("نموذج الكونسول", "Console Profile"), T("Series S للكرت 6-10GB • Series X لـ 12GB+", "Series S for 6-10GB • Series X for 12GB+"), _cmbConsole));
             _cmbResolution = CreateCombo(new string[] { "3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720" });
-            combos.Children.Add(CreateStackedField(T("دقة العرض", "Output Resolution"), T("تُختار تلقائياً حسب شاشتك وحجم ذاكرة الكرت", "Auto-matched to your display and GPU VRAM budget"), _cmbResolution));
+            combos.Children.Add(CreateStackedField(T("دقة العرض الفعلية", "Render Output Resolution"), T("تُرسل فعلياً للمحرك بدون تقييد", "Applied directly to engine backbuffers"), _cmbResolution));
+            _cmbDisplayMode = CreateCombo(new string[] { "borderless", "windowed" });
+            combos.Children.Add(CreateStackedField(T("وضع النافذة", "Window Mode"), T("Borderless لملء الشاشة السلس (Alt+Enter)", "Borderless fullscreen or movable window"), _cmbDisplayMode));
             qs.Children.Add(combos);
 
             UniformGrid toggles = new UniformGrid { Columns = 2 };
-            _chkSmartCulling = CreateCheck(T("الإخفاء الذكي وكاش الكاميرا", "Smart Frustum Culling"), T("فلترة رسم مبكرة خارج زاوية الكاميرا", "Early draw filtering and bounded 1 GB inflate cache"));
-            _chkAutoDldsr = CreateCheck(T("تبديل DLDSR تلقائياً", "Auto-switch DLDSR"), T("ينقل الشاشة لـ 1440p أثناء اللعب ويعيدها عند الخروج", "Switches display to 1440p on launch and restores on exit"));
-            _chkSkipIntro = CreateCheck(T("تخطي المقدمة", "Skip Intro Videos"), T("دخول مباشر وسريع للقائمة الرئيسية", "Jump straight to the main screen on startup"));
+            _chkSmartCulling = CreateCheck(T("الإخفاء الذكي وكاش الكاميرا", "Smart Frustum Culling"), T("فلترة رسم مبكرة خارج زاوية الكاميرا", "Early draw filtering and bounded inflate cache"));
+            _chkUnlockAddons = CreateCheck(T("تفعيل حزم Ultimate & Vice City", "Unlock Ultimate & Vice City Packs"), T("تفعيل محتويات وحزم الإضافات داخل اللعبة", "Enables owned Ultimate & Vice City content packs"));
+            _chkAutoDldsr = CreateCheck(T("تبديل DLDSR تلقائياً", "Auto-switch DLDSR"), T("ينقل الشاشة لـ 1440p أثناء اللعب ويعيدها بأمان عند الخروج", "Switches display to 1440p on launch and restores safely"));
+            _chkSkipIntro = CreateCheck(T("تخطي المقدمة", "Skip Intro Videos"), T("دخول مباشر وسريع للقائمة الرئيسية", "Jump straight to main menu on startup"));
             _chkAutoMin = CreateCheck(T("تصغير النافذة أثناء اللعب", "Minimize While Playing"), T("تصغير FRD تلقائياً عند إقلاع المحرك", "Minimize FRD window automatically once gameplay begins"));
             toggles.Children.Add(_chkSmartCulling);
+            toggles.Children.Add(_chkUnlockAddons);
             toggles.Children.Add(_chkAutoDldsr);
             toggles.Children.Add(_chkSkipIntro);
             toggles.Children.Add(_chkAutoMin);
@@ -925,72 +1033,93 @@ namespace FrdApp
             ScrollViewer sv = CreateScroll();
             StackPanel sp = new StackPanel();
             sp.Children.Add(CreatePageHeader(
-                T("الرسوميات والأداء", "Graphics & Performance"),
-                T("تحكم دقيق برفع الدقة وتوليد الإطارات وتنظيم التوقيت وتوزيع خيوط المعالج.", "Fine-grained control over upscaling, Frame Generation, frame pacing, and CPU threading.")));
+                T("الرسوميات والأداء (تطبيق حي ومباشر)", "Graphics & Performance (Live Hot-Reload)"),
+                T("كل خيار هنا يُطبّق فعلياً وفوراً في ملف المحرك settings.ini ويتزامن بالاتجاهين مع قائمة FRD الجانبية (F10) حتى أثناء اللعب.",
+                  "Every control writes atomically to settings.ini for instant live hot-reload and two-way sync with the in-game FRD Side Menu (F10).")));
 
             Border c1 = CreateCard();
             StackPanel s1 = new StackPanel();
-            s1.Children.Add(CreateSectionTitle("\uE7B3", T("رفع الدقة وتوليد الإطارات", "Upscaling & Frame Generation"), T("دعم كامل لـ DLSS 4 و Streamline و Reflex على كروت RTX.", "Full DLSS 4 Transformer, Streamline MFG, and NVIDIA Reflex integration.")));
+            s1.Children.Add(CreateSectionTitle("\uE7B3", T("رفع الدقة وتوليد الإطارات", "Upscaling & Frame Generation"), T("دعم كامل لـ DLSS 4 / 5 و FSR و XeSS و Reflex مع تطبيق فوري.", "Live DLSS 4/5 Transformer, FSR, XeSS, Multi-Frame Generation, and Reflex.")));
             _cmbUpscaler = CreateCombo(new string[] { "dlss", "fsr", "xess", "off" });
             s1.Children.Add(CreateFieldRow(T("محرك رفع الدقة", "Upscaler Backend"), null, _cmbUpscaler));
             _cmbUpscalerMode = CreateCombo(new string[] { "quality", "balanced", "performance", "ultra quality", "native", "ultra performance" });
-            s1.Children.Add(CreateFieldRow(T("جودة رفع الدقة", "Upscaler Quality Mode"), T("Quality أصفى صورة، Native لتفعيل DLAA", "Quality for sharp image; Native enables full-res DLAA"), _cmbUpscalerMode));
+            s1.Children.Add(CreateFieldRow(T("جودة رفع الدقة", "Upscaler Quality Mode"), T("Quality أصفى صورة، Native لتفعيل DLAA الكامل", "Quality for sharp image; Native enables full-res DLAA"), _cmbUpscalerMode));
+            _cmbSharpening = CreateCombo(new string[] { "off", "0.1", "0.2", "0.3", "0.4", "0.5", "0.7", "1" });
+            s1.Children.Add(CreateFieldRow(T("حدة الصورة (Sharpening)", "Upscaler Sharpening"), T("0.2 متوازنة ونقية، ارفعها لتفاصيل أكثر حدة", "0.2 is clean & natural; raise for extra crispness"), _cmbSharpening));
+            _cmbSharpener = CreateCombo(new string[] { "rcas", "nis", "cas" });
+            s1.Children.Add(CreateFieldRow(T("فلتر التوضيح", "Sharpening Filter"), T("RCAS افتراضي مضاد للهالات، أو NIS / CAS", "RCAS anti-ringing (default), NIS, or CAS"), _cmbSharpener));
             _cmbDlssPreset = CreateCombo(new string[] { "K", "J", "M", "L", "E", "default" });
             s1.Children.Add(CreateFieldRow(T("نموذج DLSS", "DLSS Model Preset"), T("K هو نموذج Transformer الأحدث", "Preset K selects the latest Transformer model"), _cmbDlssPreset));
             _cmbFrameRate = CreateCombo(new string[] { "60", "40", "30", "20" });
-            s1.Children.Add(CreateFieldRow(T("سقف الإطارات الأساسية", "Native Base FPS Cap"), T("سقف أقل يخفض الحرارة والتوليد يضاعف السلاسة", "Lower base cap reduces heat while FG multiplies smoothness"), _cmbFrameRate));
+            s1.Children.Add(CreateFieldRow(T("سقف الإطارات الأساسية", "Native Base FPS Cap"), T("يُطبق لحظياً داخل اللعبة", "Updates live while playing"), _cmbFrameRate));
             _cmbFrameGenerator = CreateCombo(new string[] { "dlss", "fsr", "xess" });
             s1.Children.Add(CreateFieldRow(T("مولّد الإطارات", "Frame Generator"), null, _cmbFrameGenerator));
             _cmbFrameGen = CreateCombo(new string[] { "off", "2x", "3x", "4x" });
-            s1.Children.Add(CreateFieldRow(T("مضاعف التوليد", "Frame Generation Multiplier"), T("2x إلى 4x على كروت RTX 50", "2x up to 4x Multi-Frame Generation on RTX 50 series"), _cmbFrameGen));
+            s1.Children.Add(CreateFieldRow(T("مضاعف التوليد", "Frame Generation Multiplier"), T("2x لجميع الكروت، وحتى 4x على RTX 50 / Arc", "2x universal; up to 4x on RTX 50 & Intel Arc"), _cmbFrameGen));
             _cmbReflex = CreateCombo(new string[] { "on", "boost", "off" });
-            s1.Children.Add(CreateFieldRow(T("استجابة NVIDIA Reflex", "NVIDIA Reflex Low Latency"), T("يقلل زمن استجابة الماوس واليد", "Minimizes render queue latency"), _cmbReflex));
+            s1.Children.Add(CreateFieldRow(T("استجابة NVIDIA Reflex", "NVIDIA Reflex Low Latency"), T("يقلل زمن استجابة الماوس واليد فوراً", "Minimizes render queue latency live"), _cmbReflex));
             UniformGrid t1 = new UniformGrid { Columns = 2 };
+            _chkVsync = CreateCheck(T("مزامنة عمودية (V-Sync)", "Vertical Sync (V-Sync)"), T("إيقافها يقلل التأخير على شاشات G-Sync / FreeSync", "Leave off for lowest latency on VRR displays"));
+            _chkRayRecon = CreateCheck("DLSS Ray Reconstruction", T("تنعيم انعكاسات وإضاءة تتبع الأشعة بالذكاء الاصطناعي", "AI denoiser for ray-traced reflections & shadows"));
+            _chkNeuralRender = CreateCheck("DLSS 5 Neural Rendering", T("تحسين الإضاءة والتفاصيل العصبية (كروت RTX)", "Experimental neural detail & lighting pass"));
             _chkFrameWarp = CreateCheck("Reflex 2 Frame Warp", T("تجريبي — تحديث زاوية الكاميرا لحظياً", "Experimental late-stage camera warp"));
-            _chkRayRecon = CreateCheck("DLSS Ray Reconstruction", T("تنعيم انعكاسات وإضاءة تتبع الأشعة", "AI denoiser for ray-traced reflections & shadows"));
-            t1.Children.Add(_chkFrameWarp);
+            t1.Children.Add(_chkVsync);
             t1.Children.Add(_chkRayRecon);
+            t1.Children.Add(_chkNeuralRender);
+            t1.Children.Add(_chkFrameWarp);
             s1.Children.Add(t1);
             c1.Child = s1;
             sp.Children.Add(c1);
 
             Border c2 = CreateCard();
             StackPanel s2 = new StackPanel();
-            s2.Children.Add(CreateSectionTitle("\uE7B5", T("مدى الرسم وكثافة المدينة", "World Detail & City Density"), T("توازن تلقائي بين تفاصيل الخامات والعناصر البعيدة حسب ذاكرة الكرت والمعالج.", "Balances texture streaming, distant geometry, and city density for your VRAM & CPU.")));
+            s2.Children.Add(CreateSectionTitle("\uE7B5", T("جودة العالم، الإضاءة وكثافة المدينة", "World Quality, Lighting & City Density"), T("جميع إعدادات الظلال والخامات وكثافة المشاة والمركبات تعمل فعلياً وبشكل حي.", "Real engine lighting, texture, shadow, and live population density controls.")));
             _cmbTextureDetail = CreateCombo(new string[] { "full", "1 level down", "2 levels down" });
             s2.Children.Add(CreateFieldRow(T("تفاصيل الخامات (استهلاك VRAM)", "Texture Streaming Detail"), T("full للكروت 10GB+، وتخفيض مستوى للكروت 6–8GB لمنع التقطيع", "full for 10GB+ GPUs; 1–2 levels down saves VRAM on 4–8GB cards"), _cmbTextureDetail));
+            _cmbColorFilter = CreateCombo(new string[] { "0%", "25%", "50%", "75%", "100%" });
+            s2.Children.Add(CreateFieldRow(T("صفاء ألوان فاي ستي (إزالة الاصفرار)", "Vice Color Clarity Filter"), T("يخفف الطبقة الصفراء لإبراز ألوان ميامي الحقيقية فوراً", "Reduces yellow tint live for vibrant Miami colors"), _cmbColorFilter));
             _cmbBvh = CreateCombo(new string[] { "low", "medium", "high", "ultra" });
             s2.Children.Add(CreateFieldRow(T("جودة هياكل تتبع الأشعة (BVH)", "Ray Tracing BVH Quality"), null, _cmbBvh));
+            _cmbShadowQuality = CreateCombo(new string[] { "low", "medium", "high", "ultra" });
+            s2.Children.Add(CreateFieldRow(T("جودة الظلال والشمس", "Sun & Local Shadow Quality"), null, _cmbShadowQuality));
+            _cmbVolumetrics = CreateCombo(new string[] { "low", "medium", "high", "ultra" });
+            s2.Children.Add(CreateFieldRow(T("جودة الضباب وأشعة الضوء", "Volumetric Fog & Light Shafts"), null, _cmbVolumetrics));
             _cmbSmallCull = CreateCombo(new string[] { "0", "0.5", "1", "2", "4" });
             s2.Children.Add(CreateFieldRow(T("إخفاء المجسمات الصغيرة", "Small Object Cull Threshold"), T("قيمة أعلى = إخفاء أسرع للتفاصيل الدقيقة البعيدة", "Higher value culls tiny distant props earlier"), _cmbSmallCull));
             _cmbLodScale = CreateCombo(new string[] { "0.5", "0.75", "1", "1.5" });
             s2.Children.Add(CreateFieldRow(T("مدى تفاصيل المجسمات والعشب", "Geometry & Foliage LOD Scale"), null, _cmbLodScale));
-            _cmbDrawScale = CreateCombo(new string[] { "60%", "70%", "80%", "90%", "100%", "125%" });
-            s2.Children.Add(CreateFieldRow(T("مقياس مسافة الرسم", "Draw Distance Scale"), null, _cmbDrawScale));
-            _cmbCrowd = CreateCombo(new string[] { "50%", "65%", "75%", "85%", "100%", "125%" });
-            s2.Children.Add(CreateFieldRow(T("كثافة المشاة", "Pedestrian Density"), null, _cmbCrowd));
-            _cmbTraffic = CreateCombo(new string[] { "50%", "65%", "75%", "85%", "100%", "125%" });
-            s2.Children.Add(CreateFieldRow(T("كثافة المركبات", "Traffic Density"), null, _cmbTraffic));
+            _cmbDrawScale = CreateCombo(new string[] { "50%", "60%", "70%", "80%", "90%", "100%", "125%", "150%" });
+            s2.Children.Add(CreateFieldRow(T("مقياس مسافة الرسم الكلي", "Draw Distance Scale"), null, _cmbDrawScale));
+            _cmbCrowd = CreateCombo(new string[] { "25%", "50%", "65%", "75%", "85%", "100%", "125%", "150%" });
+            s2.Children.Add(CreateFieldRow(T("كثافة المشاة (تطبيق حي)", "Pedestrian Density (Live)"), null, _cmbCrowd));
+            _cmbTraffic = CreateCombo(new string[] { "25%", "50%", "65%", "75%", "85%", "100%", "125%", "150%" });
+            s2.Children.Add(CreateFieldRow(T("كثافة المركبات (تطبيق حي)", "Traffic Density (Live)"), null, _cmbTraffic));
+            UniformGrid t2 = new UniformGrid { Columns = 2 };
+            _chkAniso16 = CreateCheck(T("تنعيم الطرق والأسطح 16x AF", "16x Anisotropic Road Filtering"), T("يحافظ على حدة الإسفلت والأرضيات من الزوايا البعيدة", "Keeps roads and surfaces razor-sharp at oblique angles"));
+            _chkFullReflections = CreateCheck(T("انعكاسات تتبع أشعة كاملة الدقة", "Full-Detail Ray-Traced Reflections"), T("دقة انعكاسات Ultra الكاملة (للكروت القوية)", "Traces reflections at full Ultra resolution"));
+            t2.Children.Add(_chkAniso16);
+            t2.Children.Add(_chkFullReflections);
+            s2.Children.Add(t2);
             c2.Child = s2;
             sp.Children.Add(c2);
 
             Border c3 = CreateCard();
             StackPanel s3 = new StackPanel();
             s3.Children.Add(CreateSectionTitle("\uE950", T("المعالج والتوقيت والمؤثرات", "CPU Threading, Pacing & FX"), null));
-            _cmbSubrender = CreateCombo(new string[] { "6", "7", "8", "5", "0" });
-            s3.Children.Add(CreateFieldRow(T("خيوط تسجيل الرسم", "Subrender Worker Threads"), T("تُضبط تلقائياً حسب خيوط معالجك، 0 = تلقائي", "Auto-scaled to your CPU thread count; 0 = automatic"), _cmbSubrender));
-            _cmbThinThreads = CreateCombo(new string[] { "4", "6", "8", "2" });
-            s3.Children.Add(CreateFieldRow(T("خيوط ترجمة أوامر D3D12", "D3D12 Command Translator Threads"), null, _cmbThinThreads));
-            _cmbDstorageGb = CreateCombo(new string[] { "16", "24", "32", "8" });
-            s3.Children.Add(CreateFieldRow(T("حجم كاش DirectStorage (GB)", "DirectStorage Disk Cache (GB)"), null, _cmbDstorageGb));
+            _cmbSubrender = CreateCombo(new string[] { "0", "5", "6", "7", "8" });
+            s3.Children.Add(CreateFieldRow(T("خيوط تسجيل الرسم (Subrender)", "Subrender Worker Threads"), T("0 = توازن تلقائي ذكي، أو 5 إلى 8 خيوط", "0 = automatic optimal scaling, or 5 to 8 threads"), _cmbSubrender));
+            _cmbInflateMb = CreateCombo(new string[] { "512", "1024", "1536", "2048" });
+            s3.Children.Add(CreateFieldRow(T("كاش فك ضغط البيانات السريع (MB)", "DirectStorage Inflate Cache (MB)"), T("يسرّع تدفق ملفات المدينة أثناء القيادة السريعة", "Accelerates world streaming while driving fast"), _cmbInflateMb));
             UniformGrid t3 = new UniformGrid { Columns = 3 };
             _chkFramePacing = CreateCheck(T("تنظيم الإطارات السلس", "Smooth Frame Pacing"), T("يمنع تذبذب وقت الإطار لنعومة ثابتة", "Adaptive frame pacer for consistent frametimes"));
             _chkRainFix = CreateCheck(T("إصلاح المطر والسماء", "Rain & Sky Weather Fix"), T("مطابقة إضاءة السماء أثناء المطر", "Matches sky lighting to rain"));
+            _chkAsyncCompute = CreateCheck(T("الحوسبة غير المتزامنة (Async)", "Asynchronous Compute"), T("استغلال طوابير الكرت المتوازية", "Parallel GPU compute queue execution"));
             _chkMotionBlur = CreateCheck(T("ضبابية الحركة", "Motion Blur"), null);
             _chkHeatHaze = CreateCheck(T("سراب الحرارة", "Heat Haze"), null);
             _chkPerfOverlay = CreateCheck(T("لوحة أداء FRD (F9)", "FRD Performance HUD (F9)"), null);
             t3.Children.Add(_chkFramePacing);
             t3.Children.Add(_chkRainFix);
+            t3.Children.Add(_chkAsyncCompute);
             t3.Children.Add(_chkMotionBlur);
             t3.Children.Add(_chkHeatHaze);
             t3.Children.Add(_chkPerfOverlay);
@@ -1085,40 +1214,99 @@ namespace FrdApp
             return sv;
         }
 
+        private UIElement BuildSavesPage()
+        {
+            ScrollViewer sv = CreateScroll();
+            StackPanel sp = new StackPanel();
+            sp.Children.Add(CreatePageHeader(
+                T("ملفات الحفظ وتقدم اللعبة", "Savegames & Story Progress"),
+                T("حفظ تلقائي مستمر لتقدمك داخل Engine\\data\\7952987A\\saves، مع إمكانية استيراد ملفات حفظ خارجية (.zip أو مجلد) والنسخ الاحتياطي الآمن.",
+                  "Automatic persistent progress saving in Engine\\data\\7952987A\\saves with one-click savegame import (.zip or folder) and safety backups.")));
+
+            Border cTop = CreateCard();
+            StackPanel sTop = new StackPanel();
+            sTop.Children.Add(CreateSectionTitle("\uE74E",
+                T("إدارة واستيراد التخزينات", "Manage & Import Save Files"),
+                T("يأخذ FRD نسخة احتياطية تلقائية من تقدمك الحالي قبل استيراد أي تخزينة جديدة ويزيل قفل القراءة لضمان استمرار الحفظ داخل اللعبة.",
+                  "FRD automatically backs up your existing progress before importing and unlocks write permissions so in-game saving always works.")));
+
+            _lblSavesSummary = new TextBlock { FontSize = 13, Foreground = OkGreen, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) };
+            sTop.Children.Add(_lblSavesSummary);
+
+            WrapPanel actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+            Button btnImpZip = CreateButton(T("إضافة ملف حفظ (.zip / ملف)", "Import Save (.zip / File)"), "FrdPrimaryButton", "\uE8B5");
+            btnImpZip.Margin = new Thickness(0, 0, 8, 8);
+            btnImpZip.Click += OnImportSaveFileClicked;
+
+            Button btnImpDir = CreateButton(T("استيراد مجلد حفظ", "Import Save Folder"), "FrdSecondaryButton", "\uE8B7");
+            btnImpDir.Margin = new Thickness(0, 0, 8, 8);
+            btnImpDir.Click += OnImportSaveFolderClicked;
+
+            Button btnBackup = CreateButton(T("نسخ احتياطي الآن", "Backup Progress Now"), "FrdSecondaryButton", "\uE74E");
+            btnBackup.Margin = new Thickness(0, 0, 8, 8);
+            btnBackup.Click += OnBackupSavesClicked;
+
+            Button btnOpenDir = CreateButton(T("فتح مجلد الحفظ", "Open Saves Folder"), "FrdSecondaryButton", "\uE838");
+            btnOpenDir.Margin = new Thickness(0, 0, 8, 8);
+            btnOpenDir.Click += delegate
+            {
+                FrdPaths.EnsureDirectories();
+                try { Process.Start("explorer.exe", "\"" + FrdPaths.SavesDir + "\""); } catch { }
+            };
+
+            Button btnRefreshSaves = CreateButton(T("تحديث", "Refresh"), "FrdSecondaryButton", "\uE72C");
+            btnRefreshSaves.Margin = new Thickness(0, 0, 0, 8);
+            btnRefreshSaves.Click += delegate { RefreshSavesList(); };
+
+            actions.Children.Add(btnImpZip);
+            actions.Children.Add(btnImpDir);
+            actions.Children.Add(btnBackup);
+            actions.Children.Add(btnOpenDir);
+            actions.Children.Add(btnRefreshSaves);
+            sTop.Children.Add(actions);
+
+            _savesListPanel = new StackPanel();
+            sTop.Children.Add(_savesListPanel);
+            cTop.Child = sTop;
+            sp.Children.Add(cTop);
+
+            sv.Content = sp;
+            return sv;
+        }
+
         private UIElement BuildModsPage()
         {
             ScrollViewer sv = CreateScroll();
             StackPanel sp = new StackPanel();
             sp.Children.Add(CreatePageHeader(
-                T("إدارة الإضافات (Mods)", "Mods Manager"),
-                T("تفعيل وتعطيل إضافات .dll و .asi داخل Engine\\mods.", "Enable or disable trusted .dll and .asi plugins inside Engine\\mods.")));
+                T("إدارة الإضافات والمودات (Mods)", "Mods & Plugins Manager"),
+                T("إضافة وتفعيل مودات .dll و .asi وحزم المودات المضغوطة .zip مع دعم تلقائي لـ ViceHook وحماية ملفات المحرك الأساسية.",
+                  "Install, enable, or remove .dll, .asi, and .zip mod packages with automatic ViceHook detection and core runtime protection.")));
 
             Border c = CreateCard();
             StackPanel s = new StackPanel();
             Grid bar = new Grid { Margin = new Thickness(0, 0, 0, 14) };
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _chkDisableAllMods = CreateCheck(T("تعطيل كل الإضافات مؤقتاً", "Disable All Mods Temporarily"), T("تشغيل نظيف لاختبار الاستقرار", "Clean launch for troubleshooting"));
+            _chkDisableAllMods = CreateCheck(T("تعطيل كل المودات مؤقتاً", "Disable All Mods Temporarily"), T("تشغيل نظيف لاختبار الاستقرار بدون حذف ملفاتك", "Clean launch for troubleshooting without deleting mods"));
             _chkDisableAllMods.Margin = new Thickness(0);
             bar.Children.Add(_chkDisableAllMods);
 
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            Button btnAdd = CreateButton(T("إضافة ملف", "Add Mod"), "FrdPrimaryButton", "\uE710");
-            btnAdd.Click += delegate
+            Button btnAdd = CreateButton(T("إضافة مود (.dll / .asi / .zip)", "Add Mod (.dll / .asi / .zip)"), "FrdPrimaryButton", "\uE710");
+            btnAdd.Click += OnAddModClicked;
+            Button btnOpenMods = CreateButton(T("فتح المجلد", "Open Folder"), "FrdSecondaryButton", "\uE838");
+            btnOpenMods.Margin = new Thickness(8, 0, 0, 0);
+            btnOpenMods.Click += delegate
             {
-                System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog();
-                dlg.Filter = "Mod Plugins (*.dll;*.asi)|*.dll;*.asi";
-                dlg.Multiselect = true;
-                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    foreach (string f in dlg.FileNames) File.Copy(f, Path.Combine(FrdPaths.ModsDir, Path.GetFileName(f)), true);
-                    RefreshModsList();
-                }
+                FrdPaths.EnsureDirectories();
+                try { Process.Start("explorer.exe", "\"" + FrdPaths.ModsDir + "\""); } catch { }
             };
-            Button btnRefresh = CreateButton(T("تحديث القائمة", "Refresh"), "FrdSecondaryButton", "\uE72C");
+            Button btnRefresh = CreateButton(T("تحديث", "Refresh"), "FrdSecondaryButton", "\uE72C");
             btnRefresh.Margin = new Thickness(8, 0, 0, 0);
             btnRefresh.Click += delegate { RefreshModsList(); };
             btns.Children.Add(btnAdd);
+            btns.Children.Add(btnOpenMods);
             btns.Children.Add(btnRefresh);
             Grid.SetColumn(btns, 1);
             bar.Children.Add(btns);
@@ -1572,6 +1760,53 @@ namespace FrdApp
             catch { }
         }
 
+        private void StartLiveSettingsWatcher()
+        {
+            try
+            {
+                FrdPaths.EnsureDirectories();
+                _iniWatcher = new FileSystemWatcher(FrdPaths.TitleDataDir, "settings.ini");
+                _iniWatcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+                FileSystemEventHandler onChanged = delegate
+                {
+                    long elapsedTicks = DateTime.UtcNow.Ticks - Interlocked.Read(ref FrdStorage.LastSelfWriteUtcTicks);
+                    if (elapsedTicks < TimeSpan.FromMilliseconds(950).Ticks) return;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_screenshotMode) return;
+                        if (FrdStorage.SyncFromEngineIni(_cfg))
+                        {
+                            _loading = true;
+                            try { LoadConfigToControls(); }
+                            finally { _loading = false; }
+                            RefreshDashboard();
+                            SetStatus(T("تمت مزامنة الإعدادات تلقائياً من قائمة FRD الجانبية (F10).", "Synced live settings from in-game FRD Side Menu (F10)."));
+                        }
+                    }));
+                };
+                _iniWatcher.Changed += onChanged;
+                _iniWatcher.Created += onChanged;
+                _iniWatcher.Renamed += delegate { onChanged(null, null); };
+                _iniWatcher.EnableRaisingEvents = true;
+            }
+            catch { }
+        }
+
+        private void OnAnyControlLiveChanged(object sender, EventArgs e)
+        {
+            if (_loading || _screenshotMode) return;
+            try
+            {
+                SaveControlsToConfig();
+                RefreshDashboard();
+                bool live = (_activeProcess != null && !_activeProcess.HasExited);
+                SetStatus(live
+                    ? T("⚡ تم تطبيق الإعداد فوراً داخل اللعبة وحفظه.", "⚡ Setting applied live in-game & saved.")
+                    : T("✓ تم تطبيق وحفظ الإعداد فورياً.", "✓ Setting applied & saved immediately."));
+            }
+            catch { }
+        }
+
         private void LoadConfigToControls()
         {
             _txtGameDir.Text = _cfg.GameDir ?? "";
@@ -1588,8 +1823,10 @@ namespace FrdApp
 
             SelectCombo(_cmbConsole, _cfg.ConsoleModel);
             SelectCombo(_cmbResolution, _cfg.Resolution);
+            SelectCombo(_cmbDisplayMode, GetSetting("display_mode", "borderless"));
             SelectCombo(_cmbDlssPreset, _cfg.DlssPreset);
             _chkSmartCulling.IsChecked = _cfg.SmartCulling;
+            if (_chkUnlockAddons != null) _chkUnlockAddons.IsChecked = _cfg.UnlockAddons;
             _chkAutoDldsr.IsChecked = _cfg.AutoDldsr;
             _chkSkipIntro.IsChecked = _cfg.SkipIntro;
             _chkAutoMin.IsChecked = _cfg.AutoMinimize;
@@ -1597,10 +1834,11 @@ namespace FrdApp
             _chkPerfOverlay.IsChecked = _cfg.PerfOverlay;
             _chkFramePacing.IsChecked = _cfg.FramePacing;
             _chkRainFix.IsChecked = _cfg.RainFix;
+            if (_chkAsyncCompute != null) _chkAsyncCompute.IsChecked = _cfg.AsyncCompute;
+            if (_chkVsync != null) _chkVsync.IsChecked = _cfg.Vsync;
 
             SelectCombo(_cmbSubrender, _cfg.SubrenderWorkers.ToString());
-            SelectCombo(_cmbThinThreads, _cfg.ThinThreads.ToString());
-            SelectCombo(_cmbDstorageGb, _cfg.DstorageCacheGb.ToString());
+            SelectCombo(_cmbInflateMb, _cfg.InflateCacheMb.ToString());
             SelectCombo(_cmbDsInput, _cfg.DsInput);
             SelectCombo(_cmbDsTriggers, _cfg.DsTriggerStrength);
             _chkDsHaptics.IsChecked = _cfg.DsHaptics;
@@ -1608,19 +1846,27 @@ namespace FrdApp
 
             SelectCombo(_cmbUpscaler, GetSetting("upscaler", "dlss"));
             SelectCombo(_cmbUpscalerMode, GetSetting("upscaler_mode", "quality"));
+            SelectCombo(_cmbSharpening, GetSetting("upscaler_sharpening", "0.2"));
+            SelectCombo(_cmbSharpener, GetSetting("upscaler_sharpener", "rcas"));
             SelectCombo(_cmbFrameRate, GetSetting("frame_rate", "60"));
             SelectCombo(_cmbFrameGenerator, GetSetting("frame_generator", "dlss"));
             SelectCombo(_cmbFrameGen, GetSetting("frame_generation", "2x"));
             SelectCombo(_cmbReflex, GetSetting("reflex", "on"));
             _chkFrameWarp.IsChecked = GetSetting("frame_warp", "off") == "on";
             _chkRayRecon.IsChecked = GetSetting("ray_reconstruction", "off") == "on";
-            SelectCombo(_cmbBvh, GetSetting("bvh_quality", "medium"));
+            if (_chkNeuralRender != null) _chkNeuralRender.IsChecked = GetSetting("neural_rendering", "off") == "on";
             SelectCombo(_cmbTextureDetail, GetSetting("texture_detail", "full"));
+            SelectCombo(_cmbColorFilter, GetSetting("color_filter", "25%"));
+            SelectCombo(_cmbBvh, GetSetting("bvh_quality", "medium"));
+            SelectCombo(_cmbShadowQuality, GetSetting("local_shadow_quality", "medium"));
+            SelectCombo(_cmbVolumetrics, GetSetting("volumetrics_quality", "medium"));
             SelectCombo(_cmbSmallCull, GetSetting("small_cull_threshold", "1"));
             SelectCombo(_cmbLodScale, GetSetting("lod_scale", "0.75"));
             SelectCombo(_cmbDrawScale, GetSetting("draw_scale", "90%"));
             SelectCombo(_cmbCrowd, GetSetting("crowd_density", "85%"));
             SelectCombo(_cmbTraffic, GetSetting("traffic_density", "85%"));
+            if (_chkAniso16 != null) _chkAniso16.IsChecked = GetSetting("anisotropic_filtering", "on") != "off";
+            if (_chkFullReflections != null) _chkFullReflections.IsChecked = GetSetting("full_reflections", "off") == "on";
             _chkMotionBlur.IsChecked = GetSetting("motion_blur", "off") == "on";
             _chkHeatHaze.IsChecked = GetSetting("heat_haze", "off") == "on";
         }
@@ -1668,6 +1914,7 @@ namespace FrdApp
                 _cfg.Ultrawide = ((double)rw / (double)rh) >= 2.05;
             _cfg.DlssPreset = GetCombo(_cmbDlssPreset, "K");
             _cfg.SmartCulling = _chkSmartCulling.IsChecked == true;
+            if (_chkUnlockAddons != null) _cfg.UnlockAddons = _chkUnlockAddons.IsChecked == true;
             _cfg.AutoDldsr = _chkAutoDldsr.IsChecked == true;
             _cfg.SkipIntro = _chkSkipIntro.IsChecked == true;
             _cfg.AutoMinimize = _chkAutoMin.IsChecked == true;
@@ -1675,27 +1922,42 @@ namespace FrdApp
             _cfg.PerfOverlay = _chkPerfOverlay.IsChecked == true;
             _cfg.FramePacing = _chkFramePacing.IsChecked == true;
             _cfg.RainFix = _chkRainFix.IsChecked == true;
+            if (_chkAsyncCompute != null) _cfg.AsyncCompute = _chkAsyncCompute.IsChecked == true;
+            if (_chkVsync != null)
+            {
+                _cfg.Vsync = _chkVsync.IsChecked == true;
+                _cfg.AllowTearing = !_cfg.Vsync;
+            }
 
             int n;
             if (int.TryParse(GetCombo(_cmbSubrender, "6"), out n)) _cfg.SubrenderWorkers = n;
-            if (int.TryParse(GetCombo(_cmbThinThreads, "4"), out n)) _cfg.ThinThreads = n;
-            if (int.TryParse(GetCombo(_cmbDstorageGb, "16"), out n)) _cfg.DstorageCacheGb = n;
+            if (int.TryParse(GetCombo(_cmbInflateMb, "1024"), out n)) _cfg.InflateCacheMb = n;
 
             _cfg.DsInput = GetCombo(_cmbDsInput, "auto");
             _cfg.DsTriggerStrength = GetCombo(_cmbDsTriggers, "strong");
             _cfg.DsHaptics = _chkDsHaptics.IsChecked == true;
             ApplyStructuredBindingsPreset(false);
 
+            _cfg.Settings["display_mode"] = GetCombo(_cmbDisplayMode, "borderless");
             _cfg.Settings["upscaler"] = GetCombo(_cmbUpscaler, "dlss");
             _cfg.Settings["upscaler_mode"] = GetCombo(_cmbUpscalerMode, "quality");
+            _cfg.Settings["upscaler_sharpening"] = GetCombo(_cmbSharpening, "0.2");
+            _cfg.Settings["upscaler_sharpener"] = GetCombo(_cmbSharpener, "rcas");
             _cfg.Settings["frame_rate"] = GetCombo(_cmbFrameRate, "60");
+            _cfg.Settings["frame_pacing"] = _cfg.FramePacing ? "on" : "off";
             _cfg.Settings["frame_generator"] = GetCombo(_cmbFrameGenerator, "dlss");
             _cfg.Settings["frame_generation"] = GetCombo(_cmbFrameGen, "2x");
             _cfg.Settings["reflex"] = GetCombo(_cmbReflex, "on");
             _cfg.Settings["frame_warp"] = (_chkFrameWarp.IsChecked == true) ? "on" : "off";
             _cfg.Settings["ray_reconstruction"] = (_chkRayRecon.IsChecked == true) ? "on" : "off";
-            _cfg.Settings["bvh_quality"] = GetCombo(_cmbBvh, "medium");
+            if (_chkNeuralRender != null) _cfg.Settings["neural_rendering"] = (_chkNeuralRender.IsChecked == true) ? "on" : "off";
             if (_cmbTextureDetail != null) _cfg.Settings["texture_detail"] = GetCombo(_cmbTextureDetail, "full");
+            if (_cmbColorFilter != null) _cfg.Settings["color_filter"] = GetCombo(_cmbColorFilter, "25%");
+            _cfg.Settings["bvh_quality"] = GetCombo(_cmbBvh, "medium");
+            string sh = GetCombo(_cmbShadowQuality, "medium");
+            _cfg.Settings["local_shadow_quality"] = sh;
+            _cfg.Settings["directional_shadow_quality"] = sh;
+            _cfg.Settings["volumetrics_quality"] = GetCombo(_cmbVolumetrics, "medium");
             _cfg.Settings["small_cull_threshold"] = GetCombo(_cmbSmallCull, "1");
             string lod = GetCombo(_cmbLodScale, "0.75");
             _cfg.Settings["lod_scale"] = lod;
@@ -1703,8 +1965,12 @@ namespace FrdApp
             _cfg.Settings["draw_scale"] = GetCombo(_cmbDrawScale, "90%");
             _cfg.Settings["crowd_density"] = GetCombo(_cmbCrowd, "85%");
             _cfg.Settings["traffic_density"] = GetCombo(_cmbTraffic, "85%");
+            if (_chkAniso16 != null) _cfg.Settings["anisotropic_filtering"] = (_chkAniso16.IsChecked == true) ? "on" : "off";
+            if (_chkFullReflections != null) _cfg.Settings["full_reflections"] = (_chkFullReflections.IsChecked == true) ? "on" : "off";
             _cfg.Settings["motion_blur"] = (_chkMotionBlur.IsChecked == true) ? "on" : "off";
             _cfg.Settings["heat_haze"] = (_chkHeatHaze.IsChecked == true) ? "on" : "off";
+            _cfg.Settings["rain_fix"] = _cfg.RainFix ? "on" : "off";
+            _cfg.Settings["async_compute_enabled"] = _cfg.AsyncCompute ? "on" : "off";
 
             FrdStorage.Save(_cfg);
         }
@@ -1833,8 +2099,18 @@ namespace FrdApp
             _lblGameStatus.Foreground = color;
         }
 
-        private void ConfigureEngineEnvironment(ProcessStartInfo psi, bool isPlay)
+        private void ConfigureEngineEnvironment(ProcessStartInfo psi, bool isPlay, bool trueKeysWindowMouse)
         {
+            // Clear any stale inherited LARP_* variables from parent environment first
+            List<string> staleKeys = new List<string>();
+            foreach (System.Collections.DictionaryEntry de in psi.EnvironmentVariables)
+            {
+                string k = de.Key != null ? de.Key.ToString() : "";
+                if (k.StartsWith("LARP_", StringComparison.OrdinalIgnoreCase))
+                    staleKeys.Add(k);
+            }
+            foreach (string sk in staleKeys) psi.EnvironmentVariables.Remove(sk);
+
             psi.EnvironmentVariables["LARP_LOG"] = "info";
             psi.EnvironmentVariables["NO_COLOR"] = "1";
             psi.EnvironmentVariables["LARP_OVERLAY_THEME"] = "bg=#060913;bg-elevated=#090E1D;surface=#0D1426;surface-hover=#15203B;border=#1B2847;border-strong=#2E3F6E;fg=#F1F5F9;fg-muted=#94A3B8;fg-subtle=#64748B;accent=#FF2E93;ok=#2EE6C5;warn=#F59E0B;danger=#EF4444";
@@ -1846,73 +2122,137 @@ namespace FrdApp
             psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(FrdPaths.EngineRoot, "fsr");
             psi.EnvironmentVariables["LARP_XESS_PATH"] = System.IO.Path.Combine(FrdPaths.EngineRoot, "xess");
             string slDir = System.IO.Path.Combine(FrdPaths.EngineRoot, "streamline");
-            if (File.Exists(System.IO.Path.Combine(slDir, "sl.interposer.dll"))) psi.EnvironmentVariables["LARP_STREAMLINE_DIR"] = slDir;
+            if (File.Exists(System.IO.Path.Combine(slDir, "sl.interposer.dll")))
+                psi.EnvironmentVariables["LARP_STREAMLINE_DIR"] = slDir;
 
-            psi.EnvironmentVariables["LARP_MNK_BINDINGS"] = FrdPaths.BindingsIni;
-            string launchResolution = _cfg.Resolution;
             if (isPlay)
             {
-                FrdNative.DEVMODEW current = FrdNative.GetCurrentDisplay();
-                string[] requested = (launchResolution ?? "").Split('x');
-                uint requestedWidth, requestedHeight;
-                if (requested.Length == 2 && uint.TryParse(requested[0], out requestedWidth)
-                    && uint.TryParse(requested[1], out requestedHeight)
-                    && current.dmPelsWidth > 0 && current.dmPelsHeight > 0
-                    && (requestedWidth > current.dmPelsWidth || requestedHeight > current.dmPelsHeight))
-                {
-                    launchResolution = current.dmPelsWidth + "x" + current.dmPelsHeight;
-                    AppendLog("[FRD] Display mode " + _cfg.Resolution + " inactive; falling back to " + launchResolution + ".");
-                }
+                psi.EnvironmentVariables["LARP_MNK_BINDINGS"] = FrdPaths.BindingsIni;
+                if (trueKeysWindowMouse)
+                    psi.EnvironmentVariables["LARP_MOUSE_RAW_THREAD"] = "0";
             }
-            psi.EnvironmentVariables["LARP_RESOLUTION"] = launchResolution;
+
+            // Pass exact requested resolution directly (never clamp 1440p/4K supersampling!)
+            if (!string.IsNullOrWhiteSpace(_cfg.Resolution) && !string.Equals(_cfg.Resolution, "default", StringComparison.OrdinalIgnoreCase))
+                psi.EnvironmentVariables["LARP_RESOLUTION"] = _cfg.Resolution.Trim();
+
             psi.EnvironmentVariables["LARP_RT"] = "hardware";
             psi.EnvironmentVariables["LARP_ULTRAWIDE"] = _cfg.Ultrawide ? "1" : "0";
-            if (FrdHardware.IsNvidiaAdapter())
+
+            bool isNv = (_device ?? FrdHardware.ProbeSystem()).IsNvidia;
+            if (isNv)
             {
                 psi.EnvironmentVariables["LARP_HOST_NVIDIA"] = "1";
                 psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                if (!string.IsNullOrEmpty(_cfg.DlssPreset) && _cfg.DlssPreset != "default")
+                    psi.EnvironmentVariables["LARP_DLSS_PRESET"] = _cfg.DlssPreset;
             }
-            if (_cfg.DlssPreset != "default") psi.EnvironmentVariables["LARP_DLSS_PRESET"] = _cfg.DlssPreset;
-            if (_cfg.SubrenderWorkers >= 5 && _cfg.SubrenderWorkers <= 8) psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.SubrenderWorkers.ToString();
-            psi.EnvironmentVariables["LARP_DSTORAGE_CACHE_GB"] = _cfg.DstorageCacheGb.ToString();
+
+            // XeSS Frame Generation multiplier support
+            if (isPlay && string.Equals(GetSetting("frame_generator", ""), "xess", StringComparison.OrdinalIgnoreCase))
+            {
+                string fgm = GetSetting("frame_generation", "off");
+                if (fgm == "2x") psi.EnvironmentVariables["LARP_XESS_FG"] = "2";
+                else if (fgm == "3x") psi.EnvironmentVariables["LARP_XESS_FG"] = "3";
+                else if (fgm == "4x") psi.EnvironmentVariables["LARP_XESS_FG"] = "4";
+            }
+
+            if (_cfg.UnlockAddons)
+                psi.EnvironmentVariables["LARP_OWNED"] = "9PN4LLBR8RCH,9PLVSSH8849X";
+
+            if (_cfg.SubrenderWorkers >= 5 && _cfg.SubrenderWorkers <= 8)
+                psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.SubrenderWorkers.ToString();
+
             psi.EnvironmentVariables["LARP_PERF_OVERLAY"] = _cfg.PerfOverlay ? "1" : "0";
-            psi.EnvironmentVariables["LARP_FRAME_PACING"] = _cfg.FramePacing ? "1" : "0";
-            psi.EnvironmentVariables["LARP_FRAME_WAITABLE_TIMER"] = "1";
-            psi.EnvironmentVariables["LARP_RAIN_FIX"] = _cfg.RainFix ? "1" : "0";
             psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "0";
-            if (_cfg.DisableMods) psi.EnvironmentVariables["LARP_NO_MODS"] = "1";
+            if (_cfg.Vsync) psi.EnvironmentVariables["LARP_VSYNC"] = "1";
+            if (!_cfg.AllowTearing) psi.EnvironmentVariables["LARP_NO_TEARING"] = "1";
+            if (!_cfg.AsyncCompute) psi.EnvironmentVariables["LARP_ASYNC_COMPUTE"] = "0";
+
+            if (_cfg.DisableMods)
+                psi.EnvironmentVariables["LARP_NO_MODS"] = "1";
+            else
+                psi.EnvironmentVariables["LARP_MODS_DIR"] = FrdPaths.ModsDir;
 
             psi.EnvironmentVariables["LARP_CULL_FIRST"] = "1";
             if (_cfg.SmartCulling)
             {
                 psi.EnvironmentVariables["LARP_ADAPTIVE_MIP_LIMITS"] = "1";
-                psi.EnvironmentVariables["LARP_INFLATE_CACHE_MB"] = _cfg.InflateCacheMb.ToString();
+                psi.EnvironmentVariables["LARP_INFLATE_CACHE_MB"] = Math.Max(256, _cfg.InflateCacheMb).ToString();
             }
             psi.EnvironmentVariables["LARP_CORES"] = "fast";
             psi.EnvironmentVariables["LARP_AUDIO_CORES"] = "primary";
-            psi.EnvironmentVariables["LARP_THIN_THREADS"] = _cfg.ThinThreads.ToString();
-            psi.EnvironmentVariables["LARP_THIN_STREAM_YIELD"] = "1";
-            psi.EnvironmentVariables["LARP_COPY_SLAB_REUSE"] = "1";
 
-            if (isPlay && _cfg.DsInput == "native")
+            if (isPlay)
             {
-                psi.EnvironmentVariables["LARP_DUALSENSE"] = "native";
-                psi.EnvironmentVariables["LARP_DS_SDL"] = "0";
+                if (_cfg.DsInput == "native")
+                {
+                    psi.EnvironmentVariables["LARP_DUALSENSE"] = "native";
+                    psi.EnvironmentVariables["LARP_DS_SDL"] = "0";
+                }
+                else if (_cfg.DsInput == "sdl")
+                {
+                    psi.EnvironmentVariables["LARP_DUALSENSE"] = "auto";
+                    psi.EnvironmentVariables["LARP_DS_SDL"] = "1";
+                }
+                if (_cfg.DsTriggerStrength == "off")
+                    psi.EnvironmentVariables["LARP_DS_TRIGGERS"] = "0";
+                psi.EnvironmentVariables["LARP_DS_TRIGGER_STRENGTH"] = _cfg.DsTriggerStrength;
+                if (!_cfg.DsHaptics)
+                    psi.EnvironmentVariables["LARP_DS_HAPTICS"] = "0";
             }
-            else if (isPlay && _cfg.DsInput == "sdl")
+        }
+
+        private void SafeStopEngineAsync()
+        {
+            Process proc = _activeProcess;
+            if (proc == null || _stoppingSafely) return;
+            _stoppingSafely = true;
+            if (_btnPlay != null) _btnPlay.IsEnabled = false;
+            SetButtonContent(_btnPlay, "\uE74E", T("جاري حفظ التقدم والإغلاق...", "SAVING & CLOSING..."));
+            SetStatus(T("جاري حفظ تقدم اللعبة وإغلاق المحرك بأمان...", "Flushing savegames & closing game safely..."));
+            AppendLog("[FRD] Sending graceful WM_CLOSE to save progress & shader pipelines...");
+
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                psi.EnvironmentVariables["LARP_DUALSENSE"] = "auto";
-                psi.EnvironmentVariables["LARP_DS_SDL"] = "1";
-            }
-            psi.EnvironmentVariables["LARP_DS_TRIGGER_STRENGTH"] = _cfg.DsTriggerStrength;
-            if (!_cfg.DsHaptics) psi.EnvironmentVariables["LARP_DS_HAPTICS"] = "0";
+                try
+                {
+                    if (!proc.HasExited)
+                    {
+                        int pid = 0;
+                        try { pid = proc.Id; } catch { }
+                        try { proc.CloseMainWindow(); } catch { }
+                        if (pid > 0) FrdNative.CloseProcessWindowsGracefully(pid);
+
+                        // Wait up to 4.5 seconds for clean xgamesave + pipeline flush
+                        if (!proc.WaitForExit(4500))
+                        {
+                            if (pid > 0) FrdNative.CloseProcessWindowsGracefully(pid);
+                            if (!proc.WaitForExit(1500))
+                            {
+                                try { proc.Kill(); proc.WaitForExit(1500); } catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { FrdSaves.CreateRollingAutoBackup(); } catch { }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _stoppingSafely = false;
+                        if (_btnPlay != null) _btnPlay.IsEnabled = true;
+                    }));
+                }
+            });
         }
 
         private void OnPlayClicked(object sender, RoutedEventArgs e)
         {
             if (_activeProcess != null && !_activeProcess.HasExited)
             {
-                try { _activeProcess.Kill(); } catch { }
+                SafeStopEngineAsync();
                 return;
             }
             SaveControlsToConfig();
@@ -1930,15 +2270,26 @@ namespace FrdApp
                     "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
-            if (!FrdRuntimes.AllCoreRuntimesVerified())
+
+            if (_device == null) _device = FrdHardware.ProbeSystem();
+            if (!FrdRuntimes.RequiredRuntimesReady(_cfg, _device.IsNvidia))
             {
                 if (MessageBox.Show(this,
-                    T("بعض مكتبات التشغيل الأساسية ناقصة. هل تريد تحميلها وتوثيقها الآن؟", "Some required runtime libraries are missing. Download and verify them now?"),
+                    T("بعض مكتبات التشغيل الأساسية ناقصة. هل تريد تحميلها وتوثيقها تلقائياً الآن؟", "Required runtime libraries are missing. Download and verify them automatically now?"),
                     "FRD Engine", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 {
-                    SelectTab(4);
+                    SelectTab(5);
                     OnRepairRuntimesClicked(null, null);
                 }
+                return;
+            }
+
+            bool trueKeysCompat;
+            if (!FrdLaunchGuard.PreLaunchHeal(_cfg, _device, AppendLog, out trueKeysCompat))
+            {
+                MessageBox.Show(this,
+                    T("مجلد المظللات Engine\\shader-replace غير موجود.", "Engine\\shader-replace directory is missing."),
+                    "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
@@ -1962,8 +2313,9 @@ namespace FrdApp
             string gameExe = System.IO.Path.Combine(_cfg.GameDir, "game_scarlett_master.exe");
             StringBuilder args = new StringBuilder();
             args.Append("run \"").Append(gameExe).Append("\" --execute --console ").Append(_cfg.ConsoleModel);
-            if (_cfg.SkipIntro) args.Append(" -- -skipToIIS");
-            StartEngineProcess(args.ToString(), true);
+            args.Append(" --");
+            if (_cfg.SkipIntro) args.Append(" -skipToIIS");
+            StartEngineProcess(args.ToString(), true, trueKeysCompat);
             if (_cfg.AutoMinimize) WindowState = WindowState.Minimized;
         }
 
@@ -1976,11 +2328,13 @@ namespace FrdApp
                 MessageBox.Show(this, T("اختر مجلد اللعبة أولاً.", "Select your game folder first."), "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            SelectTab(7);
-            StartEngineProcess("prepare-shaders \"" + _cfg.GameDir + "\" --pipelines", false);
+            bool tk;
+            FrdLaunchGuard.PreLaunchHeal(_cfg, _device ?? FrdHardware.ProbeSystem(), AppendLog, out tk);
+            SelectTab(8);
+            StartEngineProcess("prepare-shaders \"" + _cfg.GameDir + "\" --pipelines", false, false);
         }
 
-        private void StartEngineProcess(string args, bool isPlay)
+        private void StartEngineProcess(string args, bool isPlay, bool trueKeysWindowMouse)
         {
             ProcessStartInfo psi = new ProcessStartInfo(FrdPaths.CoreExe, args);
             psi.WorkingDirectory = FrdPaths.EngineRoot;
@@ -1990,9 +2344,10 @@ namespace FrdApp
             psi.RedirectStandardError = true;
             psi.StandardOutputEncoding = Encoding.UTF8;
             psi.StandardErrorEncoding = Encoding.UTF8;
-            ConfigureEngineEnvironment(psi, isPlay);
+            ConfigureEngineEnvironment(psi, isPlay, trueKeysWindowMouse);
 
             AppendLog("[FRD] FRD-Core.exe " + args);
+            _processStartUtc = DateTime.UtcNow;
             Process p = new Process();
             p.StartInfo = psi;
             p.EnableRaisingEvents = true;
@@ -2000,9 +2355,12 @@ namespace FrdApp
             p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (!string.IsNullOrEmpty(ev.Data)) AppendLog(FrdReEngine.SanitizeLog(ev.Data)); };
             p.Exited += delegate
             {
+                TimeSpan runDuration = DateTime.UtcNow - _processStartUtc;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     RestoreDisplayIfNeeded();
+                    _stoppingSafely = false;
+                    if (_btnPlay != null) _btnPlay.IsEnabled = true;
                     SetButtonContent(_btnPlay, "\uE768", T("تشغيل اللعبة", "PLAY GAME"));
                     _btnPlay.SetResourceReference(StyleProperty, "FrdVicePlayButton");
                     _btnPrepare.IsEnabled = true;
@@ -2011,8 +2369,27 @@ namespace FrdApp
                     try { code = p.ExitCode; } catch { }
                     _activeProcess = null;
                     SetEngineState(false);
+
+                    // Two-way sync any F10 changes & refresh newly saved progress slots
+                    if (FrdStorage.SyncFromEngineIni(_cfg))
+                    {
+                        _loading = true;
+                        try { LoadConfigToControls(); }
+                        finally { _loading = false; }
+                    }
+                    RefreshSavesList();
                     RefreshDashboard();
-                    SetStatus(T("انتهت جلسة المحرك (رمز الخروج " + code + ").", "Engine session exited (code " + code + ")."));
+
+                    if (isPlay && code != 0 && runDuration.TotalSeconds < 10.0)
+                    {
+                        string crashTail = FrdLaunchGuard.ReadCrashTail(6);
+                        if (crashTail.Length > 0) AppendLog("[FRD Crash Log]\r\n" + crashTail);
+                        SetStatus(T("تعذّر إقلاع الجلسة (رمز " + code + ") — راجع تبويب سجل المحرك للتفاصيل.", "Launch exited early (code " + code + ") — check Engine Log tab."));
+                    }
+                    else
+                    {
+                        SetStatus(T("تم إغلاق اللعبة وحفظ التقدم بأمان.", "Game closed safely & progress saved."));
+                    }
                 }));
             };
             p.Start();
@@ -2022,13 +2399,15 @@ namespace FrdApp
 
             if (isPlay)
             {
-                SetButtonContent(_btnPlay, "\uE71A", T("إيقاف اللعبة", "STOP GAME"));
+                SetButtonContent(_btnPlay, "\uE71A", T("إغلاق اللعبة بأمان", "SAFE CLOSE GAME"));
                 _btnPlay.SetResourceReference(StyleProperty, "FrdDangerButton");
             }
             _btnPrepare.IsEnabled = false;
             SetEngineState(true);
             RefreshDashboard();
-            SetStatus(isPlay ? T("اللعبة قيد التشغيل...", "Game is running...") : T("جاري تحضير المظللات...", "Pre-warming shader cache..."));
+            SetStatus(isPlay
+                ? T("اللعبة تعمل الآن — التقدم يُحفظ تلقائياً ويمكنك تعديل الإعدادات فورياً.", "Game running — progress auto-saves & live settings hot-reload is active.")
+                : T("جاري تحضير المظللات...", "Pre-warming shader cache..."));
         }
 
         private void RestoreDisplayIfNeeded()
@@ -2041,9 +2420,26 @@ namespace FrdApp
 
         private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            try { if (_iniWatcher != null) { _iniWatcher.EnableRaisingEvents = false; _iniWatcher.Dispose(); } } catch { }
+            if (_activeProcess != null && !_activeProcess.HasExited)
+            {
+                try
+                {
+                    int pid = _activeProcess.Id;
+                    try { _activeProcess.CloseMainWindow(); } catch { }
+                    FrdNative.CloseProcessWindowsGracefully(pid);
+                    _activeProcess.WaitForExit(3500);
+                }
+                catch { }
+            }
             RestoreDisplayIfNeeded();
             if (_screenshotMode) return;
-            try { SaveControlsToConfig(); } catch { }
+            try
+            {
+                FrdStorage.SyncFromEngineIni(_cfg);
+                FrdStorage.Save(_cfg);
+            }
+            catch { }
         }
 
         private void SetEngineState(bool running)
@@ -2057,61 +2453,205 @@ namespace FrdApp
         }
 
         // =====================================================================
-        //  MODS / RUNTIMES / PC SETUP / RE
+        //  SAVES / MODS / RUNTIMES / PC SETUP / RE
         // =====================================================================
 
-        private void RefreshModsList()
+        private void RefreshSavesList()
         {
-            if (_modsListPanel == null) return;
-            _modsListPanel.Children.Clear();
-            FrdPaths.EnsureDirectories();
+            if (_savesListPanel == null) return;
+            _savesListPanel.Children.Clear();
+            List<SaveSlotInfo> slots = FrdSaves.ScanSlots();
+            int storyCount = 0;
+            for (int i = 0; i < slots.Count; i++) if (slots[i].IsStorySlot) storyCount++;
 
-            List<KeyValuePair<string, bool>> items = new List<KeyValuePair<string, bool>>();
-            foreach (string f in Directory.GetFiles(FrdPaths.ModsDir))
+            if (_lblSavesSummary != null)
             {
-                string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
-                if (ext == ".dll" || ext == ".asi") items.Add(new KeyValuePair<string, bool>(f, true));
-            }
-            foreach (string f in Directory.GetFiles(FrdPaths.DisabledModsDir))
-            {
-                string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
-                if (ext == ".dll" || ext == ".asi") items.Add(new KeyValuePair<string, bool>(f, false));
+                _lblSavesSummary.Foreground = slots.Count > 0 ? OkGreen : TextMuted;
+                _lblSavesSummary.Text = slots.Count > 0
+                    ? T("✔ الحفظ التلقائي مفعّل — تم العثور على " + storyCount + " تخزينة قصة (" + slots.Count + " حاوية حفظ نشطة).",
+                        "✔ Auto-Save Active — found " + storyCount + " story save slot(s) (" + slots.Count + " active containers).")
+                    : T("✔ مجلد الحفظ جاهز ومؤمّن — ابدأ اللعب لحفظ تقدمك تلقائياً أو استورد ملف حفظ خارجي.",
+                        "✔ Save folder ready & writable — play to auto-save progress or import an external save file.");
             }
 
-            if (items.Count == 0)
+            if (slots.Count == 0)
             {
-                _modsListPanel.Children.Add(CreateEmptyState("\uEA86",
-                    T("لا توجد إضافات مثبتة حالياً", "No Mods Installed"),
-                    T("اضغط «إضافة ملف» لاختيار إضافة .dll أو .asi", "Click 'Add Mod' to install a .dll or .asi plugin")));
+                _savesListPanel.Children.Add(CreateEmptyState("\uE74E",
+                    T("لا توجد ملفات حفظ حالياً", "No Save Slots Yet"),
+                    T("تقدمك يُحفظ هنا تلقائياً أثناء اللعب، أو اضغط «إضافة ملف حفظ» لاستيراد تخزينة جاهزة.",
+                      "Gameplay progress saves here automatically, or click 'Import Save' to add an existing savegame.")));
                 return;
             }
 
-            foreach (KeyValuePair<string, bool> item in items)
+            foreach (SaveSlotInfo slot in slots)
             {
-                string path = item.Key;
-                bool enabled = item.Value;
-                string name = System.IO.Path.GetFileName(path);
                 Border row = CreateRow();
                 Grid g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.Children.Add(CreateIconBadge("\uEA86", enabled ? AccentCyan : TextDim));
+                g.Children.Add(CreateIconBadge(slot.IsStorySlot ? "\uE74E" : "\uE77B", slot.IsStorySlot ? VicePink : AccentCyan));
+
                 StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
-                info.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, Foreground = enabled ? TextPrimary : TextMuted, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = IsAr ? HorizontalAlignment.Right : HorizontalAlignment.Left });
-                info.Children.Add(new TextBlock { Text = enabled ? T("مفعّلة", "Enabled") : T("معطّلة", "Disabled"), FontSize = 11.5, Foreground = enabled ? OkGreen : TextDim });
+                string title = slot.IsStorySlot
+                    ? (T("تخزينة القصة ", "Story Slot ") + slot.SlotId + (string.IsNullOrWhiteSpace(slot.DisplayLabel) ? "" : (" — " + slot.DisplayLabel)))
+                    : (T("بيانات اللاعب والإعدادات (", "Player Profile (") + slot.SlotId + ")");
+                info.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary });
+
+                int kb = (int)Math.Max(1L, slot.SizeBytes / 1024L);
+                string verTag = slot.VersionNumber > 0 ? ("v" + slot.VersionNumber + " • ") : "";
+                string sub = string.Format("{0}{1} KB • {2:yyyy-MM-dd HH:mm}", verTag, kb, slot.LastModifiedLocal);
+                info.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = TextMuted, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
                 Grid.SetColumn(info, 1);
                 g.Children.Add(info);
-                Button toggle = CreateButton(enabled ? T("تعطيل", "Disable") : T("تفعيل", "Enable"), enabled ? "FrdSecondaryButton" : "FrdPrimaryButton", null);
+
+                UIElement badge = CreateStatusChip(slot.IsStorySlot ? T("محفوظة", "Saved") : T("ملف شخصي", "Profile"), OkGreen);
+                Grid.SetColumn(badge, 2);
+                g.Children.Add(badge);
+                row.Child = g;
+                _savesListPanel.Children.Add(row);
+            }
+        }
+
+        private void OnImportSaveFileClicked(object sender, RoutedEventArgs e)
+        {
+            if (_activeProcess != null && !_activeProcess.HasExited)
+            {
+                MessageBox.Show(this, T("أغلق اللعبة بأمان أولاً قبل استيراد ملفات الحفظ.", "Please close the game safely before importing save files."), "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog();
+            dlg.Title = T("اختر أرشيف حفظ (.zip) أو ملف تخزينة", "Select Save Archive (.zip) or Save Blob");
+            dlg.Filter = "Save Archives & Files (*.zip;*.*)|*.zip;*.*";
+            if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+            try
+            {
+                int count;
+                string bak = FrdSaves.ImportSaves(dlg.FileName, out count);
+                RefreshSavesList();
+                SetStatus(T("✔ تم استيراد " + count + " ملف/حاوية حفظ بنجاح" + (bak.Length > 0 ? " (تم أخذ نسخة احتياطية لتقدمك السابق)." : "."),
+                            "✔ Imported " + count + " save container(s) successfully" + (bak.Length > 0 ? " (previous saves backed up)." : ".")));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, T("تعذّر استيراد ملف الحفظ:\n", "Could not import save file:\n") + ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnImportSaveFolderClicked(object sender, RoutedEventArgs e)
+        {
+            if (_activeProcess != null && !_activeProcess.HasExited)
+            {
+                MessageBox.Show(this, T("أغلق اللعبة بأمان أولاً قبل استيراد مجلد الحفظ.", "Please close the game safely before importing saves."), "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            System.Windows.Forms.FolderBrowserDialog fbd = new System.Windows.Forms.FolderBrowserDialog();
+            fbd.Description = T("اختر مجلد الحفظ (saves أو 7952987A أو SARC0001)", "Select save folder (saves, 7952987A, or SARC slot folder)");
+            if (fbd.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+            try
+            {
+                int count;
+                string bak = FrdSaves.ImportSaves(fbd.SelectedPath, out count);
+                RefreshSavesList();
+                SetStatus(T("✔ تم استيراد " + count + " حاوية حفظ من المجلد بنجاح.", "✔ Imported " + count + " save container(s) from folder."));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, T("تعذّر استيراد مجلد الحفظ:\n", "Could not import save folder:\n") + ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnBackupSavesClicked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string zip = FrdSaves.CreateManualBackup();
+                SetStatus(T("✔ تم حفظ نسخة احتياطية كاملة في: ", "✔ Full save backup created: ") + zip);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnAddModClicked(object sender, RoutedEventArgs e)
+        {
+            System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog();
+            dlg.Title = T("اختر مود (.dll أو .asi أو حزمة .zip)", "Select Mod (.dll, .asi, or .zip package)");
+            dlg.Filter = "Mods & Archives (*.dll;*.asi;*.zip)|*.dll;*.asi;*.zip";
+            dlg.Multiselect = true;
+            if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+            int total = 0;
+            try
+            {
+                foreach (string f in dlg.FileNames)
+                    total += FrdMods.InstallModPackage(f);
+                RefreshModsList();
+                SetStatus(T("✔ تم تثبيت " + total + " مود في Engine\\mods بنجاح.", "✔ Installed " + total + " mod plugin(s) into Engine\\mods."));
+            }
+            catch (Exception ex)
+            {
+                RefreshModsList();
+                MessageBox.Show(this, T("تنبيه أثناء تثبيت المود:\n", "Mod install notice:\n") + ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void RefreshModsList()
+        {
+            if (_modsListPanel == null) return;
+            _modsListPanel.Children.Clear();
+            List<ModItemInfo> items = FrdMods.ScanMods();
+
+            if (items.Count == 0)
+            {
+                _modsListPanel.Children.Add(CreateEmptyState("\uEA86",
+                    T("لا توجد مودات مثبتة حالياً", "No Mods Installed"),
+                    T("اضغط «إضافة مود (.dll / .asi / .zip)» لتثبيت الإضافات أو ViceHook.", "Click 'Add Mod (.dll / .asi / .zip)' to install plugins or ViceHook.")));
+                return;
+            }
+
+            foreach (ModItemInfo item in items)
+            {
+                ModItemInfo captured = item;
+                Border row = CreateRow();
+                Grid g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(CreateIconBadge("\uEA86", captured.Enabled ? AccentCyan : TextDim));
+
+                StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
+                info.Children.Add(new TextBlock { Text = captured.DisplayName, FontWeight = FontWeights.SemiBold, Foreground = captured.Enabled ? TextPrimary : TextMuted, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
+                int kb = (int)Math.Max(1L, captured.SizeBytes / 1024L);
+                string hookNote = captured.ViaViceHook ? " • ViceHook ASI" : (" • " + captured.Kind);
+                string stateText = (captured.Enabled ? T("مفعّل", "Enabled") : T("معطّل", "Disabled")) + hookNote + " • " + kb + " KB";
+                info.Children.Add(new TextBlock { Text = stateText, FontSize = 11.5, Foreground = captured.Enabled ? OkGreen : TextDim });
+                Grid.SetColumn(info, 1);
+                g.Children.Add(info);
+
+                StackPanel act = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                Button toggle = CreateButton(captured.Enabled ? T("تعطيل", "Disable") : T("تفعيل", "Enable"), captured.Enabled ? "FrdSecondaryButton" : "FrdPrimaryButton", null);
                 toggle.Click += delegate
                 {
-                    string dst = enabled ? System.IO.Path.Combine(FrdPaths.DisabledModsDir, name) : System.IO.Path.Combine(FrdPaths.ModsDir, name);
-                    if (File.Exists(dst)) File.Delete(dst);
-                    File.Move(path, dst);
+                    FrdMods.ToggleMod(captured);
                     RefreshModsList();
+                    SetStatus(T("تم تحديث حالة المود: ", "Updated mod state: ") + captured.DisplayName);
                 };
-                Grid.SetColumn(toggle, 2);
-                g.Children.Add(toggle);
+                Button del = CreateButton(T("حذف", "Remove"), "FrdSecondaryButton", "\uE74D");
+                del.Margin = new Thickness(8, 0, 0, 0);
+                del.Click += delegate
+                {
+                    FrdMods.DeleteMod(captured);
+                    RefreshModsList();
+                    SetStatus(T("تم حذف المود: ", "Removed mod: ") + captured.DisplayName);
+                };
+                act.Children.Add(toggle);
+                act.Children.Add(del);
+                Grid.SetColumn(act, 2);
+                g.Children.Add(act);
                 row.Child = g;
                 _modsListPanel.Children.Add(row);
             }
@@ -2434,21 +2974,23 @@ namespace FrdApp
             return sp;
         }
 
-        private static CheckBox CreateCheck(string text, string hint)
+        private CheckBox CreateCheck(string text, string hint)
         {
             CheckBox cb = new CheckBox();
             StackPanel c = new StackPanel();
             c.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
             if (hint != null) c.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = TextDim, Margin = new Thickness(0, 2, 12, 0) });
             cb.Content = c;
+            cb.Click += OnAnyControlLiveChanged;
             return cb;
         }
 
-        private static ComboBox CreateCombo(string[] items)
+        private ComboBox CreateCombo(string[] items)
         {
             ComboBox cb = new ComboBox { FlowDirection = FlowDirection.LeftToRight };
             foreach (string it in items) cb.Items.Add(it);
             if (items.Length > 0) cb.SelectedIndex = 0;
+            cb.SelectionChanged += OnAnyControlLiveChanged;
             return cb;
         }
 
@@ -2748,7 +3290,11 @@ namespace FrdApp
                         win.SaveControlsToConfig();
                         bool rtOk = FrdRuntimes.AllCoreRuntimesVerified();
                         bool coreOk = File.Exists(FrdPaths.CoreExe);
-                        string line = "FRD_SELFTEST_OK | Version=" + FrdMainWindow.AppVersion + " | Core=" + coreOk + " | Runtimes=" + rtOk + " | Pages=" + win.PageCount + " | Bilingual=True | AutoTuner=" + matrix + " | Host=" + host.BuildStamp() + " | Tier=" + host.TierKey;
+                        int saveSlots = FrdSaves.ScanSlots().Count;
+                        string fnvCheck = FrdSaves.BuildVersionedContainerName("SARC0000");
+                        if (fnvCheck != "SARC0000~f3a9b4e1a0576c96")
+                            throw new InvalidOperationException("Save FNV-1a container hash mismatch: " + fnvCheck);
+                        string line = "FRD_SELFTEST_OK | Version=" + FrdMainWindow.AppVersion + " | Core=" + coreOk + " | Runtimes=" + rtOk + " | Pages=" + win.PageCount + " | Saves=" + saveSlots + " | Bilingual=True | AutoTuner=" + matrix + " | Host=" + host.BuildStamp() + " | Tier=" + host.TierKey;
                         File.WriteAllText(System.IO.Path.Combine(FrdPaths.EngineRoot, "frd-selftest.log"), line + "\r\n", new UTF8Encoding(false));
                         return (coreOk && rtOk) ? 0 : 2;
                     }

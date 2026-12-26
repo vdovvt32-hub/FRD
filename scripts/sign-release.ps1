@@ -97,6 +97,18 @@ $manifest = [ordered]@{
     files         = $manifestFiles
 }
 
+$setupPath = Join-Path $OutputDir 'FRD-Setup.exe'
+if (Test-Path -LiteralPath $setupPath -PathType Leaf) {
+    $sfi = Get-Item -LiteralPath $setupPath
+    $ssha = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $manifest['installer'] = [ordered]@{
+        name   = 'FRD-Setup.exe'
+        sha256 = $ssha
+        size   = [int64]$sfi.Length
+        url    = "$baseUrl/v1/download/v$Version/FRD-Setup.exe"
+    }
+}
+
 $manifestPath = Join-Path $OutputDir 'manifest.json'
 $manifestJson = $manifest | ConvertTo-Json -Depth 6
 [System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))

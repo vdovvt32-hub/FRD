@@ -175,7 +175,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "1.7.0");
+  const version = escapeHtml(manifest?.version ?? "1.7.1");
   const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
   const setupMeta = manifest?.installer;

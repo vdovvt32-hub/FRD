@@ -22,8 +22,8 @@ using System.Windows.Threading;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.7.1.0")]
+[assembly: AssemblyFileVersion("1.7.1.0")]
 
 namespace FrdApp
 {
@@ -47,7 +47,7 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "1.7.0";
+        public const string AppVersion = "1.7.1";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
@@ -1061,7 +1061,7 @@ namespace FrdApp
             UniformGrid t1 = new UniformGrid { Columns = 2 };
             _chkVsync = CreateCheck(T("مزامنة عمودية (V-Sync)", "Vertical Sync (V-Sync)"), T("إيقافها يقلل التأخير على شاشات G-Sync / FreeSync", "Leave off for lowest latency on VRR displays"));
             _chkRayRecon = CreateCheck("DLSS Ray Reconstruction", T("تنعيم انعكاسات وإضاءة تتبع الأشعة بالذكاء الاصطناعي", "AI denoiser for ray-traced reflections & shadows"));
-            _chkNeuralRender = CreateCheck("DLSS 5 Neural Rendering", T("تحسين الإضاءة والتفاصيل العصبية (كروت RTX)", "Experimental neural detail & lighting pass"));
+            _chkNeuralRender = CreateCheck("DLSS 5 Neural Rendering", T("ثقيل جداً — يُنصح بإيقافه على كروت 8–12GB لمنع اللاك والدروبات", "Very heavy — leave OFF on 8–12GB GPUs to prevent frame drops"));
             _chkFrameWarp = CreateCheck("Reflex 2 Frame Warp", T("تجريبي — تحديث زاوية الكاميرا لحظياً", "Experimental late-stage camera warp"));
             t1.Children.Add(_chkVsync);
             t1.Children.Add(_chkRayRecon);
@@ -1096,7 +1096,7 @@ namespace FrdApp
             s2.Children.Add(CreateFieldRow(T("كثافة المركبات (تطبيق حي)", "Traffic Density (Live)"), null, _cmbTraffic));
             UniformGrid t2 = new UniformGrid { Columns = 2 };
             _chkAniso16 = CreateCheck(T("تنعيم الطرق والأسطح 16x AF", "16x Anisotropic Road Filtering"), T("يحافظ على حدة الإسفلت والأرضيات من الزوايا البعيدة", "Keeps roads and surfaces razor-sharp at oblique angles"));
-            _chkFullReflections = CreateCheck(T("انعكاسات تتبع أشعة كاملة الدقة", "Full-Detail Ray-Traced Reflections"), T("دقة انعكاسات Ultra الكاملة (للكروت القوية)", "Traces reflections at full Ultra resolution"));
+            _chkFullReflections = CreateCheck(T("انعكاسات تتبع أشعة كاملة الدقة", "Full-Detail Ray-Traced Reflections"), T("للكروت 16GB+ فقط — إيقافه يمنع امتلاء VRAM والتقطيع", "For 16GB+ GPUs — leave OFF on 12GB cards to prevent VRAM stutters"));
             t2.Children.Add(_chkAniso16);
             t2.Children.Add(_chkFullReflections);
             s2.Children.Add(t2);
@@ -2140,12 +2140,9 @@ namespace FrdApp
             psi.EnvironmentVariables["LARP_ULTRAWIDE"] = _cfg.Ultrawide ? "1" : "0";
 
             bool isNv = (_device ?? FrdHardware.ProbeSystem()).IsNvidia;
-            if (isNv)
+            if (isNv && !string.IsNullOrEmpty(_cfg.DlssPreset) && _cfg.DlssPreset != "default")
             {
-                psi.EnvironmentVariables["LARP_HOST_NVIDIA"] = "1";
-                psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
-                if (!string.IsNullOrEmpty(_cfg.DlssPreset) && _cfg.DlssPreset != "default")
-                    psi.EnvironmentVariables["LARP_DLSS_PRESET"] = _cfg.DlssPreset;
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = _cfg.DlssPreset;
             }
 
             // XeSS Frame Generation multiplier support
@@ -2164,7 +2161,6 @@ namespace FrdApp
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.SubrenderWorkers.ToString();
 
             psi.EnvironmentVariables["LARP_PERF_OVERLAY"] = _cfg.PerfOverlay ? "1" : "0";
-            psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "0";
             if (_cfg.Vsync) psi.EnvironmentVariables["LARP_VSYNC"] = "1";
             if (!_cfg.AllowTearing) psi.EnvironmentVariables["LARP_NO_TEARING"] = "1";
             if (!_cfg.AsyncCompute) psi.EnvironmentVariables["LARP_ASYNC_COMPUTE"] = "0";
@@ -2173,15 +2169,6 @@ namespace FrdApp
                 psi.EnvironmentVariables["LARP_NO_MODS"] = "1";
             else
                 psi.EnvironmentVariables["LARP_MODS_DIR"] = FrdPaths.ModsDir;
-
-            psi.EnvironmentVariables["LARP_CULL_FIRST"] = "1";
-            if (_cfg.SmartCulling)
-            {
-                psi.EnvironmentVariables["LARP_ADAPTIVE_MIP_LIMITS"] = "1";
-                psi.EnvironmentVariables["LARP_INFLATE_CACHE_MB"] = Math.Max(256, _cfg.InflateCacheMb).ToString();
-            }
-            psi.EnvironmentVariables["LARP_CORES"] = "fast";
-            psi.EnvironmentVariables["LARP_AUDIO_CORES"] = "primary";
 
             if (isPlay)
             {

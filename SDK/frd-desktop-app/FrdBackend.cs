@@ -54,7 +54,7 @@ namespace FrdApp
             Resolution = "2560x1440";
             DlssPreset = "K";
             PrepareMode = "full";
-            SubrenderWorkers = 6;
+            SubrenderWorkers = 0;
             ThinThreads = 4;
             DstorageCacheGb = 8;
             InflateCacheMb = 1024;
@@ -452,10 +452,10 @@ namespace FrdApp
             }
             else
             {
-                // 1080p / 1200p
-                bool strongFhd = s.VramGb >= 12 && (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40 || s.Family == GpuFamily.AmdRdna);
-                if (strongFhd && mode == "Smooth" && p.Upscaler == "dlss")
-                    p.UpscalerMode = "native"; // Crisp DLAA at 1080p when DLDSR isn't active
+                // 1080p / 1200p: only >=16GB unmodded Ultra GPUs use native DLAA; 12GB GPUs use crisp DLSS/FSR Quality to prevent VRAM target pool exhaustion
+                bool ultra16 = s.VramGb >= 16 && (s.Family == GpuFamily.NvidiaRtx50 || s.Family == GpuFamily.NvidiaRtx40 || s.Family == GpuFamily.AmdRdna) && !FrdMods.HasHeavyAssetMods();
+                if (ultra16 && mode == "Smooth" && p.Upscaler == "dlss")
+                    p.UpscalerMode = "native";
                 else if (s.VramGb >= 8)
                     p.UpscalerMode = (mode == "Silent") ? "balanced" : "quality";
                 else
@@ -582,28 +582,9 @@ namespace FrdApp
                 }
             }
 
-            // 6. CPU worker & D3D12 translator thread scaling
-            if (s.CpuThreads >= 20)
-            {
-                p.SubrenderWorkers = (mode == "Peak") ? 8 : ((mode == "Silent") ? 6 : 7);
-                p.ThinThreads = (mode == "Silent") ? 4 : 6;
-            }
-            else if (s.CpuThreads >= 16)
-            {
-                p.SubrenderWorkers = (mode == "Peak") ? 8 : 6;
-                p.ThinThreads = (mode == "Peak") ? 6 : 4;
-            }
-            else if (s.CpuThreads >= 12)
-            {
-                p.SubrenderWorkers = (mode == "Peak") ? 6 : 5;
-                p.ThinThreads = 4;
-            }
-            else
-            {
-                // 4-core / 6-core without SMT or <=8 threads: let engine auto-balance workers
-                p.SubrenderWorkers = 0;
-                p.ThinThreads = 2;
-            }
+            // 6. CPU worker & D3D12 translator thread scaling (0 = native 0.9.0 engine scheduler without extra thread contention)
+            p.SubrenderWorkers = 0;
+            p.ThinThreads = (s.CpuThreads >= 16) ? 4 : 2;
 
             // 7. System RAM & DirectStorage cache budgets
             if (s.RamGb >= 40) { p.DstorageCacheGb = 24; p.InflateCacheMb = 1536; }
@@ -612,6 +593,7 @@ namespace FrdApp
 
             // 8. World detail, BVH, shadows, and city density tuned to VRAM + CPU + mode
             bool lowCpu = s.CpuThreads <= 8;
+            bool heavyMods12Gb = s.VramGb <= 12 && FrdMods.HasHeavyAssetMods();
             if (s.TierKey == "Entry" || s.VramGb < 8)
             {
                 p.TextureDetail = "2 levels down";
@@ -626,7 +608,7 @@ namespace FrdApp
             }
             else if (mode == "Silent" || s.VramGb <= 8)
             {
-                p.TextureDetail = (s.VramGb >= 10) ? "full" : "1 level down";
+                p.TextureDetail = (s.VramGb >= 10 && !heavyMods12Gb) ? "full" : "1 level down";
                 p.BvhQuality = "low";
                 p.SmallCull = "2";
                 p.LodScale = (mode == "Silent") ? "0.5" : "0.75";
@@ -638,19 +620,19 @@ namespace FrdApp
             }
             else if (s.TierKey == "Ultra" && mode == "Peak" && !is4K)
             {
-                p.TextureDetail = "full";
+                p.TextureDetail = heavyMods12Gb ? "1 level down" : "full";
                 p.BvhQuality = (s.VramGb >= 16) ? "high" : "medium";
-                p.SmallCull = "0.5";
-                p.LodScale = "1";
-                p.DrawScale = "100%";
+                p.SmallCull = heavyMods12Gb ? "1" : "0.5";
+                p.LodScale = heavyMods12Gb ? "0.75" : "1";
+                p.DrawScale = heavyMods12Gb ? "90%" : "100%";
                 p.ShadowQuality = "medium";
                 p.VolumetricsQuality = "medium";
-                p.CrowdDensity = lowCpu ? "75%" : "90%";
-                p.TrafficDensity = lowCpu ? "75%" : "85%";
+                p.CrowdDensity = lowCpu ? "75%" : (heavyMods12Gb ? "75%" : "90%");
+                p.TrafficDensity = lowCpu ? "75%" : (heavyMods12Gb ? "75%" : "85%");
             }
             else
             {
-                p.TextureDetail = "full";
+                p.TextureDetail = heavyMods12Gb ? "1 level down" : "full";
                 p.BvhQuality = "medium";
                 p.SmallCull = "1";
                 p.LodScale = "0.75";
@@ -695,12 +677,15 @@ namespace FrdApp
 
             cfg.Settings["upscaler"] = plan.Upscaler;
             cfg.Settings["upscaler_mode"] = plan.UpscalerMode;
+            cfg.Settings["upscaler_sharpening"] = "0.2";
+            cfg.Settings["upscaler_sharpener"] = "rcas";
             cfg.Settings["frame_rate"] = plan.BaseFps;
             cfg.Settings["frame_pacing"] = "on";
             cfg.Settings["frame_generator"] = plan.FrameGenerator;
             cfg.Settings["frame_generation"] = plan.FrameGen;
             cfg.Settings["reflex"] = plan.Reflex;
             cfg.Settings["ray_reconstruction"] = "off";
+            cfg.Settings["neural_rendering"] = "off";
             cfg.Settings["frame_warp"] = "off";
             cfg.Settings["texture_detail"] = plan.TextureDetail;
             cfg.Settings["anisotropic_filtering"] = (spec.TierKey == "Entry") ? "off" : "on";
@@ -1935,6 +1920,32 @@ namespace FrdApp
                     log("[FRD Guard] Adjusted upscaler/FG from DLSS to FSR for non-NVIDIA GPU.");
             }
 
+            // 5b. 12GB VRAM Anti-Stutter Guard: prevent D3D12 targets pool exhaustion & >100ms DLSS FG timer resets when heavy car/asset mods are installed
+            if (device != null && device.VramGb > 0 && device.VramGb <= 12 && cfg != null && cfg.Settings != null)
+            {
+                bool heavyMods = FrdMods.HasHeavyAssetMods();
+                string nr, fr, um, td;
+                cfg.Settings.TryGetValue("neural_rendering", out nr);
+                cfg.Settings.TryGetValue("full_reflections", out fr);
+                cfg.Settings.TryGetValue("upscaler_mode", out um);
+                cfg.Settings.TryGetValue("texture_detail", out td);
+
+                bool overloaded = string.Equals(nr, "on", StringComparison.OrdinalIgnoreCase)
+                    && (string.Equals(fr, "on", StringComparison.OrdinalIgnoreCase) || string.Equals(um, "native", StringComparison.OrdinalIgnoreCase));
+
+                if (overloaded || (heavyMods && string.Equals(td, "full", StringComparison.OrdinalIgnoreCase) && string.Equals(um, "native", StringComparison.OrdinalIgnoreCase)))
+                {
+                    cfg.Settings["neural_rendering"] = "off";
+                    cfg.Settings["full_reflections"] = "off";
+                    if (string.Equals(um, "native", StringComparison.OrdinalIgnoreCase))
+                        cfg.Settings["upscaler_mode"] = "quality";
+                    if (heavyMods && string.Equals(td, "full", StringComparison.OrdinalIgnoreCase))
+                        cfg.Settings["texture_detail"] = "1 level down";
+                    if (log != null)
+                        log("[FRD Anti-Stutter Guard] Protected 12GB VRAM from pool exhaustion & DLSS FrameGen >100ms resets.");
+                }
+            }
+
             FrdStorage.Save(cfg);
 
             // 6. Detect TrueKeys loader conflict in GameDir (requires LARP_MOUSE_RAW_THREAD=0)
@@ -2461,6 +2472,18 @@ namespace FrdApp
                 if (lower.StartsWith(BlockedRuntimePrefixes[i]) && lower.EndsWith(".dll"))
                     return true;
             }
+            return false;
+        }
+
+        public static bool HasHeavyAssetMods()
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"))) return true;
+                if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "winmm.dll"))) return true;
+                if (File.Exists(Path.Combine(FrdPaths.ModsDir, "Kerosene.asi"))) return true;
+            }
+            catch { }
             return false;
         }
 

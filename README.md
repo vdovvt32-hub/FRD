@@ -2,17 +2,17 @@
 
 <img src="docs/assets/icon.png" alt="FRD Engine" width="92" />
 
-# FRD Engine — Vice Edition (`v1.7.0`)
+# FRD Engine — Vice Edition (`v1.7.1`)
 
 **بورت ومثبّت رسمي متكامل لنظام ويندوز 64-بت ثنائي اللغة (عربي / إنجليزي) مع تطبيق حي للإعدادات، حفظ واستيراد التقدم والمودات، إغلاق آمن، وقائمة FRD جانبية داخل اللعبة**  
 **Complete Bilingual (Arabic / English) Windows x64 Port & Setup Installer with Live Settings Hot-Reload, Savegame & Mod Manager, Safe Shutdown & Signed Updates**
 
-[![Version](https://img.shields.io/badge/release-v1.7.0-FF2E93?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
-[![Setup](https://img.shields.io/badge/installer-FRD--Setup.exe-0EA5E9?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.0/FRD-Setup.exe)
+[![Version](https://img.shields.io/badge/release-v1.7.1-FF2E93?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
+[![Setup](https://img.shields.io/badge/installer-FRD--Setup.exe-0EA5E9?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.1/FRD-Setup.exe)
 [![Signature](https://img.shields.io/badge/signed-RSA--3072%20%2B%20SHA--256-22C55E?style=flat-square)](#أمن-التحديثات-وحماية-التطبيق)
 [![License](https://img.shields.io/badge/license-GPL--3.0-64748B?style=flat-square)](LICENSE)
 
-[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل المثبّت الكامل FRD-Setup.exe**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.0/FRD-Setup.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
+[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل المثبّت الكامل FRD-Setup.exe**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v1.7.1/FRD-Setup.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
 
 **Copyright © 2026 Forde_Reter ([vdovvt32-hub](https://github.com/vdovvt32-hub))**
 
@@ -32,7 +32,7 @@
 
 ---
 
-## أبرز مزايا الإصدار `v1.7.0` / Key Capabilities
+## أبرز مزايا الإصدار `v1.7.1` / Key Capabilities
 
 - **مثبّت رسمي متكامل (`FRD-Setup.exe`):** يثبّت البورت كاملاً (`FRD.exe` + `Engine\FRD-Core.exe` + `Direct3D 12 Agility SDK 1.620.2` + `183` مظللاً) في حزمة واحدة، وينشئ تلقائياً **أيقونة `FRD Engine` على سطح المكتب** وفي قائمة ابدأ مع الحفاظ التام على تخزيناتك عند الترقية.
 - **تطبيق فعلي وفوري للإعدادات (`Live Atomic Hot-Reload`):** أي تغيير في الدقة أو `DLSS / FSR / XeSS` أو الظلال أو كثافة المشاة والمركبات يُكتب ذرياً فوراً إلى `settings.ini` ويتزامن بالاتجاهين مع **قائمة `FRD` الجانبية داخل اللعبة (`F10`)** بدون إعادة تشغيل وبدون أي تقييد للدقة (`1080p` حتى `4K`).

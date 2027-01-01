@@ -36,6 +36,9 @@ namespace FrdApp
         public bool AllowTearing { get; set; }
         public bool Vsync { get; set; }
         public bool RainFix { get; set; }
+        public bool WeatherFix { get; set; }
+        public bool ResizableBar { get; set; }
+        public string RendererMode { get; set; }
         public bool FramePacing { get; set; }
         public bool UnlockAddons { get; set; }
         public string UiLanguage { get; set; }
@@ -65,10 +68,13 @@ namespace FrdApp
             Ultrawide = false;
             DisableMods = false;
             PerfOverlay = false;
-            AsyncCompute = true;
+            AsyncCompute = false;
             AllowTearing = true;
             Vsync = false;
             RainFix = true;
+            WeatherFix = true;
+            ResizableBar = true;
+            RendererMode = "compatibility";
             FramePacing = true;
             UnlockAddons = true;
             UiLanguage = "ar";
@@ -117,7 +123,7 @@ namespace FrdApp
             s["depth_of_field"] = "on";
             s["vignette"] = "on";
             s["rain_fix"] = "on";
-            s["async_compute_enabled"] = "on";
+            s["async_compute_enabled"] = "off";
             s["perf_alerts"] = "auto";
             s["panel_scale"] = "100%";
             return s;
@@ -669,8 +675,9 @@ namespace FrdApp
             cfg.ThinThreads = plan.ThinThreads;
             cfg.DstorageCacheGb = plan.DstorageCacheGb;
             cfg.InflateCacheMb = plan.InflateCacheMb;
+            bool usesMfg = plan.FrameGen == "3x" || plan.FrameGen == "4x" || spec.Family == GpuFamily.NvidiaRtx50;
             cfg.SmartCulling = true;
-            cfg.AsyncCompute = true;
+            cfg.AsyncCompute = !usesMfg;
             cfg.Vsync = false;
             cfg.AllowTearing = true;
             cfg.FramePacing = true;
@@ -703,7 +710,7 @@ namespace FrdApp
             cfg.Settings["motion_blur"] = "off";
             cfg.Settings["heat_haze"] = "off";
             cfg.Settings["rain_fix"] = cfg.RainFix ? "on" : "off";
-            cfg.Settings["async_compute_enabled"] = "on";
+            cfg.Settings["async_compute_enabled"] = cfg.AsyncCompute ? "on" : "off";
         }
 
         public static readonly uint[][] SupportedResolutions = new uint[][]
@@ -778,6 +785,10 @@ namespace FrdApp
         public static readonly string ShaderReplaceDir = Path.Combine(EngineRoot, "shader-replace");
         public static readonly string ModsDir = Path.Combine(EngineRoot, "mods");
         public static readonly string DisabledModsDir = Path.Combine(ModsDir, "disabled");
+        public static readonly string ModLibraryDir = Path.Combine(EngineRoot, "mod-library");
+        public static readonly string NativeDir = Path.Combine(EngineRoot, "native");
+        public static readonly string ScriptsDir = Path.Combine(EngineRoot, "scripts");
+        public static readonly string StarterSavesZip = Path.Combine(EngineRoot, @"starter-saves\starter-saves.zip");
         public static readonly string ProfilesDir = Path.Combine(AppRoot, "Profiles");
         public static readonly string ReportsDir = Path.Combine(AppRoot, "Reports");
 
@@ -794,6 +805,8 @@ namespace FrdApp
             Directory.CreateDirectory(Path.Combine(CacheDir, "dstorage"));
             Directory.CreateDirectory(ModsDir);
             Directory.CreateDirectory(DisabledModsDir);
+            Directory.CreateDirectory(ModLibraryDir);
+            Directory.CreateDirectory(ScriptsDir);
             Directory.CreateDirectory(ProfilesDir);
             Directory.CreateDirectory(ReportsDir);
         }
@@ -909,6 +922,12 @@ namespace FrdApp
                             loaded.FramePacing = true;
                         if (json.IndexOf("\"UnlockAddons\"", StringComparison.OrdinalIgnoreCase) < 0)
                             loaded.UnlockAddons = true;
+                        if (json.IndexOf("\"WeatherFix\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.WeatherFix = true;
+                        if (json.IndexOf("\"ResizableBar\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.ResizableBar = true;
+                        if (string.IsNullOrWhiteSpace(loaded.RendererMode))
+                            loaded.RendererMode = "compatibility";
                         if (string.IsNullOrWhiteSpace(loaded.UiLanguage))
                             loaded.UiLanguage = "ar";
                         else
@@ -940,6 +959,7 @@ namespace FrdApp
                 Save(cfg);
             }
             EnsureDefaultBindings();
+            try { FrdSaves.InjectStarterSaves(true); } catch { }
             return cfg;
         }
 
@@ -1946,6 +1966,34 @@ namespace FrdApp
                 }
             }
 
+            // 5c. DX12 Relay-Fence Hang Guard (0x887A0006): prevent multi-queue deadlock when DLSS Frame Generation (especially 3x/4x MFG) is active with Frame Warp / Ray Reconstruction / Async Compute
+            if (cfg != null && cfg.Settings != null)
+            {
+                string fgen, fwarp, rr;
+                cfg.Settings.TryGetValue("frame_generation", out fgen);
+                cfg.Settings.TryGetValue("frame_warp", out fwarp);
+                cfg.Settings.TryGetValue("ray_reconstruction", out rr);
+                bool fgOn = !string.IsNullOrEmpty(fgen) && !string.Equals(fgen, "off", StringComparison.OrdinalIgnoreCase) && !string.Equals(fgen, "default", StringComparison.OrdinalIgnoreCase);
+                bool mfg34 = string.Equals(fgen, "3x", StringComparison.OrdinalIgnoreCase) || string.Equals(fgen, "4x", StringComparison.OrdinalIgnoreCase);
+
+                if (fgOn && string.Equals(fwarp, "on", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.Settings["frame_warp"] = "off";
+                    if (log != null) log("[FRD DX12 Guard] Disabled experimental Reflex 2 Frame Warp while Frame Generation is active to prevent 0x887A0006 GPU hang.");
+                }
+                if (fgOn && string.Equals(rr, "on", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.Settings["ray_reconstruction"] = "off";
+                    if (log != null) log("[FRD DX12 Guard] Disabled experimental Ray Reconstruction (rrraw) while Frame Generation is active to prevent D3D12 device removal.");
+                }
+                if (mfg34 && cfg.AsyncCompute)
+                {
+                    cfg.AsyncCompute = false;
+                    cfg.Settings["async_compute_enabled"] = "off";
+                    if (log != null) log("[FRD DX12 Guard] Disabled parallel Async Compute queue under 3x/4x MFG to prevent cross-queue relay fence deadlock (0x887A0006).");
+                }
+            }
+
             FrdStorage.Save(cfg);
 
             // 6. Detect TrueKeys loader conflict in GameDir (requires LARP_MOUSE_RAW_THREAD=0)
@@ -2234,6 +2282,41 @@ namespace FrdApp
                 bw.Flush();
                 return ms.ToArray();
             }
+        }
+
+        public static int InjectStarterSaves(bool onlyIfEmpty)
+        {
+            if (!File.Exists(FrdPaths.StarterSavesZip)) return 0;
+            FrdPaths.EnsureDirectories();
+            List<SaveSlotInfo> existing = ScanSlots();
+            int existingStory = 0;
+            for (int i = 0; i < existing.Count; i++) if (existing[i].IsStorySlot) existingStory++;
+            if (onlyIfEmpty && existingStory > 0) return 0;
+
+            int injected = 0;
+            string savesFull = Path.GetFullPath(FrdPaths.SavesDir).TrimEnd('\\') + "\\";
+            using (ZipArchive zip = ZipFile.OpenRead(FrdPaths.StarterSavesZip))
+            {
+                foreach (ZipArchiveEntry e in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(e.Name)) continue;
+                    string rel = e.FullName.Replace('/', '\\').TrimStart('\\');
+                    if (rel.Length == 0 || rel.Contains("..")) continue;
+                    string dst = Path.GetFullPath(Path.Combine(FrdPaths.SavesDir, rel));
+                    if (!dst.StartsWith(savesFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!File.Exists(dst))
+                    {
+                        string dDir = Path.GetDirectoryName(dst);
+                        if (!string.IsNullOrEmpty(dDir)) Directory.CreateDirectory(dDir);
+                        e.ExtractToFile(dst, false);
+                        try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+                        if (string.Equals(e.Name, "0", StringComparison.OrdinalIgnoreCase))
+                            injected++;
+                    }
+                }
+            }
+            ClearReadOnlyRecursive(FrdPaths.SavesDir);
+            return injected;
         }
 
         public static void CreateRollingAutoBackup()
@@ -2656,5 +2739,113 @@ namespace FrdApp
             }
             catch { }
         }
+
+        public static List<ModPackInfo> ScanModLibrary()
+        {
+            FrdPaths.EnsureDirectories();
+            List<ModPackInfo> list = new List<ModPackInfo>();
+            if (!Directory.Exists(FrdPaths.ModLibraryDir)) return list;
+
+            foreach (string f in Directory.GetFiles(FrdPaths.ModLibraryDir, "*.zip"))
+            {
+                string fn = Path.GetFileName(f);
+                string lower = fn.ToLowerInvariant();
+                ModPackInfo p = new ModPackInfo();
+                p.FileName = fn;
+                p.ZipPath = f;
+                p.SizeBytes = new FileInfo(f).Length;
+
+                if (lower.Contains("police")) { p.PackKey = "police"; p.TitleAr = "مود الشرطة بالعربي (Leonida Dispatch)"; p.TitleEn = "Leonida Police Dispatch (Arabic)"; p.DescAr = "مهام ودوريات الشرطة مع واجهة مترجمة للعربية"; p.DescEn = "Full police patrols & dispatch missions"; }
+                else if (lower.Contains("sande")) { p.PackKey = "sande"; p.TitleAr = "مود سانديفستان (Sandevistan)"; p.TitleEn = "Sandevistan Slow-Mo Cyberware"; p.DescAr = "قدرة إبطاء الزمن مع تأثيرات صوتية وترجمة عربية"; p.DescEn = "Time-dilation ability with custom SFX & Arabic"; }
+                else if (lower.Contains("fightar")) { p.PackKey = "fightar"; p.TitleAr = "الحلبة القتالية بالعربي (4 حلبات)"; p.TitleEn = "Fight Club Arena (Arabic + 4th Ring)"; p.DescAr = "تعريب كامل لبطولات الحلبة مع حلبة قتال رابعة"; p.DescEn = "Localized Fight Club arenas + 4th ring"; }
+                else if (lower.Contains("subs")) { p.PackKey = "subs"; p.TitleAr = "ترجمة كلام الراديو والمحادثات"; p.TitleEn = "Arabic Radio & Dialogue Subtitles"; p.DescAr = "ترجمة فورية لبث الراديو والحوارات الجانبية"; p.DescEn = "Live Arabic subtitles for radio broadcasts"; }
+                else if (lower.Contains("realcars")) { p.PackKey = "realcars"; p.TitleAr = "السيارات الحقيقية (RealCars Loader)"; p.TitleEn = "RealCars Vehicle Pack Loader"; p.DescAr = "تفعيل حزم وموديلات السيارات الحقيقية"; p.DescEn = "Loader for real-world vehicle model packs"; }
+                else if (lower.Contains("cars")) { p.PackKey = "cars"; p.TitleAr = "شعارات ولوحات السيارات الأصلية"; p.TitleEn = "Authentic Car Badges & Plates"; p.DescAr = "شعارات الشركات ولوحات المركبات مع تعريب الأسماء"; p.DescEn = "Real manufacturer emblems, plates & localized names"; }
+                else if (lower.Contains("hustle")) { p.PackKey = "hustle"; p.TitleAr = "مود التجارة والعصابات (Vice Hustling)"; p.TitleEn = "Vice Hustling Street Economy"; p.DescAr = "نظام مهام وتجارة الشوارع مترجم للعربية"; p.DescEn = "Street economy & missions localized in Arabic"; }
+                else if (lower.Contains("spider")) { p.PackKey = "spider"; p.TitleAr = "مود سبايدر فاي (SpiderVI)"; p.TitleEn = "SpiderVI Web-Swinging Mod"; p.DescAr = "التأرجح بين مباني فاي ستي والقتال الهوائي"; p.DescEn = "Web-swinging and aerial combat across Vice City"; }
+                else if (lower.Contains("carry")) { p.PackKey = "carry"; p.TitleAr = "توسيع عجلة وحمل الأسلحة (Open Carry)"; p.TitleEn = "Open Carry & Weapon Wheel"; p.DescAr = "حمل الأسلحة وتخصيص عجلة السلاح بالعربية"; p.DescEn = "Expanded weapon carry & localized wheel"; }
+                else if (lower.Contains("shopsar")) { p.PackKey = "shopsar"; p.TitleAr = "محلات ومتاجر إضافية بالعربي"; p.TitleEn = "Extended Shops (Arabic)"; p.DescAr = "فتح وتوسيع المتاجر الداخلية مع ترجمة عربية"; p.DescEn = "Additional enterable shops with Arabic localization"; }
+                else if (lower.Contains("vise")) { p.PackKey = "vise"; p.TitleAr = "مكتبة وخطوط سكربتات VISE العربية"; p.TitleEn = "VISE Script Runtime Helpers & Fonts"; p.DescAr = "الخطوط والمكتبات الأساسية لتشغيل سكربتات المودات"; p.DescEn = "Core Arabic fonts & UI helpers for Luau scripts"; }
+                else { p.PackKey = Path.GetFileNameWithoutExtension(fn); p.TitleAr = p.PackKey; p.TitleEn = p.PackKey; p.DescAr = "حزمة مود جاهزة للحقن"; p.DescEn = "Ready-to-inject mod package"; }
+
+                list.Add(p);
+            }
+            return list;
+        }
+
+        public static int InstallLibraryPack(ModPackInfo pack)
+        {
+            if (pack == null || !File.Exists(pack.ZipPath))
+                throw new FileNotFoundException("Mod package not found.");
+            FrdPaths.EnsureDirectories();
+            int count = 0;
+            string modsFull = Path.GetFullPath(FrdPaths.ModsDir).TrimEnd('\\') + "\\";
+            string scriptsFull = Path.GetFullPath(FrdPaths.ScriptsDir).TrimEnd('\\') + "\\";
+
+            using (ZipArchive zip = ZipFile.OpenRead(pack.ZipPath))
+            {
+                foreach (ZipArchiveEntry e in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(e.Name)) continue;
+                    string norm = e.FullName.Replace('\\', '/').TrimStart('/');
+                    if (norm.Contains("..")) continue;
+
+                    // Strip top-level <modname>/ and optional files/ prefix
+                    int slash1 = norm.IndexOf('/');
+                    string sub = slash1 >= 0 ? norm.Substring(slash1 + 1) : norm;
+                    if (sub.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+                        sub = sub.Substring(6);
+
+                    string ext = Path.GetExtension(e.Name).ToLowerInvariant();
+                    if (ext == ".exe" || IsBlockedRuntimeBinary(e.Name)) continue;
+
+                    string dst;
+                    if (sub.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rel = sub.Substring(8).Replace('/', '\\');
+                        dst = Path.GetFullPath(Path.Combine(FrdPaths.ScriptsDir, rel));
+                        if (!dst.StartsWith(scriptsFull, StringComparison.OrdinalIgnoreCase)) continue;
+                        // Also mirror to mods\scripts for loaders reading from mods
+                        string mirror = Path.GetFullPath(Path.Combine(Path.Combine(FrdPaths.ModsDir, "scripts"), rel));
+                        if (mirror.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string mDir = Path.GetDirectoryName(mirror);
+                            if (!string.IsNullOrEmpty(mDir)) Directory.CreateDirectory(mDir);
+                            e.ExtractToFile(mirror, true);
+                        }
+                    }
+                    else if (sub.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rel = sub.Substring(8).Replace('/', '\\');
+                        dst = Path.GetFullPath(Path.Combine(FrdPaths.ModsDir, rel));
+                        if (!dst.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+                    else
+                    {
+                        dst = Path.GetFullPath(Path.Combine(FrdPaths.ModsDir, sub.Replace('/', '\\')));
+                        if (!dst.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+
+                    string dDir = Path.GetDirectoryName(dst);
+                    if (!string.IsNullOrEmpty(dDir)) Directory.CreateDirectory(dDir);
+                    e.ExtractToFile(dst, true);
+                    try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+                    count++;
+                }
+            }
+            return count;
+        }
+    }
+
+    public class ModPackInfo
+    {
+        public string FileName;
+        public string PackKey;
+        public string TitleAr;
+        public string TitleEn;
+        public string DescAr;
+        public string DescEn;
+        public string ZipPath;
+        public long SizeBytes;
     }
 }

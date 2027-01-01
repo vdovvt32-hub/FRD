@@ -175,7 +175,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "1.7.1");
+  const version = escapeHtml(manifest?.version ?? "2.0.0");
   const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
   const setupMeta = manifest?.installer;
@@ -373,8 +373,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         </div>
 
         <div class="build-box">
-          <div class="build-row"><span>Package</span><span>FRD-Setup.exe (v${version} Complete Port + Desktop Icon)</span></div>
-          <div class="build-row"><span>Included Core</span><span>FRD-Core x64 + D3D12 Agility 1.620.2 + 183 Shaders</span></div>
+          <div class="build-row"><span>Package</span><span>FRD-Setup.exe (v${version} Dual-Engine + 16 Saves + Arabic)</span></div>
+          <div class="build-row"><span>Included Core</span><span>FRD-Core 1.1.6 + Direct Native D3D12 + 184 Shaders</span></div>
           <div class="build-row"><span>Published</span><span>${publishedDate}</span></div>
           <div class="build-row"><span>Setup Size</span><span>${fileSize}</span></div>
           <div class="build-row"><span>Signing Key</span><span>RSA-3072 (${keyId})</span></div>

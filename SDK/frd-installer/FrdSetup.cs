@@ -26,8 +26,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("1.7.1.0")]
-[assembly: AssemblyFileVersion("1.7.1.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace FrdSetup
 {
@@ -97,7 +97,7 @@ namespace FrdSetup
     public static class SetupPayload
     {
         public const string Magic = "FRDSET01";
-        public const string Version = "1.7.1";
+        public const string Version = "2.0.0";
         public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FRDEngine";
 
         [DllImport("shell32.dll")]
@@ -245,12 +245,33 @@ namespace FrdSetup
             }
 
             // Ensure runtime/data directories exist while preserving existing user saves/settings/mods
-            Directory.CreateDirectory(Path.Combine(fullRoot, @"Engine\data\7952987A\saves"));
+            string savesRoot = Path.Combine(fullRoot, @"Engine\data\7952987A\saves");
+            Directory.CreateDirectory(savesRoot);
             Directory.CreateDirectory(Path.Combine(fullRoot, @"Engine\cache\shaders"));
             Directory.CreateDirectory(Path.Combine(fullRoot, @"Engine\mods\disabled"));
             Directory.CreateDirectory(Path.Combine(fullRoot, @"Engine\save-backups"));
             Directory.CreateDirectory(Path.Combine(fullRoot, @"Profiles"));
             Directory.CreateDirectory(Path.Combine(fullRoot, @"Reports"));
+
+            // Auto-inject bundled starter saves on fresh installations if user has no SARC story slots yet
+            string starterZip = Path.Combine(fullRoot, @"Engine\starter-saves\starter-saves.zip");
+            if (File.Exists(starterZip))
+            {
+                bool hasSarc = false;
+                try
+                {
+                    foreach (string d in Directory.GetDirectories(savesRoot, "SARC*", SearchOption.AllDirectories))
+                    {
+                        hasSarc = true;
+                        break;
+                    }
+                }
+                catch { }
+                if (!hasSarc)
+                {
+                    try { ZipFile.ExtractToDirectory(starterZip, savesRoot); } catch { }
+                }
+            }
 
             // Write standalone FRD.ico into Engine\FRD.ico for crisp Windows shortcut icons
             string iconFile = Path.Combine(fullRoot, @"Engine\FRD.ico");

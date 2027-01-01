@@ -22,8 +22,8 @@ using System.Windows.Threading;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("1.7.1.0")]
-[assembly: AssemblyFileVersion("1.7.1.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace FrdApp
 {
@@ -47,7 +47,7 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "1.7.1";
+        public const string AppVersion = "2.0.0";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
@@ -96,6 +96,7 @@ namespace FrdApp
         private RadioButton _rbSmooth;
         private RadioButton _rbSilent;
         private RadioButton _rbPeak;
+        private ComboBox _cmbRenderer;
         private ComboBox _cmbConsole;
         private ComboBox _cmbResolution;
         private ComboBox _cmbDisplayMode;
@@ -124,6 +125,7 @@ namespace FrdApp
         private StackPanel _savesListPanel;
         private TextBlock _lblSavesSummary;
         private StackPanel _modsListPanel;
+        private StackPanel _modLibPanel;
         private CheckBox _chkDisableAllMods;
         private StackPanel _runtimesPanel;
         private StackPanel _pcSetupPanel;
@@ -1000,7 +1002,9 @@ namespace FrdApp
             qs.Children.Add(CreateSectionTitle("\uE9E9",
                 T("إعدادات سريعة (تطبيق فوري وتلقائي)", "Quick Settings (Instant Live Apply)"),
                 T("أي تغيير هنا يُحفظ ويُطبّق فوراً في المحرك بدون الحاجة لإعادة الضبط.", "Every change saves & hot-reloads immediately into the engine.")));
-            UniformGrid combos = new UniformGrid { Columns = 3, Margin = new Thickness(-8, 0, -8, 6) };
+            UniformGrid combos = new UniformGrid { Columns = 4, Margin = new Thickness(-8, 0, -8, 6) };
+            _cmbRenderer = CreateCombo(new string[] { "compatibility", "native" });
+            combos.Children.Add(CreateStackedField(T("وضع المحرك (1.1.6)", "Engine Renderer"), T("compatibility للمودات والتعريب • native لأداء معالج مباشر", "compatibility for Mods/Arabic • native direct D3D12"), _cmbRenderer));
             _cmbConsole = CreateCombo(new string[] { "series-s", "series-x" });
             combos.Children.Add(CreateStackedField(T("نموذج الكونسول", "Console Profile"), T("Series S للكرت 6-10GB • Series X لـ 12GB+", "Series S for 6-10GB • Series X for 12GB+"), _cmbConsole));
             _cmbResolution = CreateCombo(new string[] { "3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720" });
@@ -1048,9 +1052,9 @@ namespace FrdApp
             s1.Children.Add(CreateFieldRow(T("حدة الصورة (Sharpening)", "Upscaler Sharpening"), T("0.2 متوازنة ونقية، ارفعها لتفاصيل أكثر حدة", "0.2 is clean & natural; raise for extra crispness"), _cmbSharpening));
             _cmbSharpener = CreateCombo(new string[] { "rcas", "nis", "cas" });
             s1.Children.Add(CreateFieldRow(T("فلتر التوضيح", "Sharpening Filter"), T("RCAS افتراضي مضاد للهالات، أو NIS / CAS", "RCAS anti-ringing (default), NIS, or CAS"), _cmbSharpener));
-            _cmbDlssPreset = CreateCombo(new string[] { "K", "J", "M", "L", "E", "default" });
-            s1.Children.Add(CreateFieldRow(T("نموذج DLSS", "DLSS Model Preset"), T("K هو نموذج Transformer الأحدث", "Preset K selects the latest Transformer model"), _cmbDlssPreset));
-            _cmbFrameRate = CreateCombo(new string[] { "60", "40", "30", "20" });
+            _cmbDlssPreset = CreateCombo(new string[] { "K", "M", "J", "L", "E", "default" });
+            s1.Children.Add(CreateFieldRow(T("نموذج DLSS", "DLSS Model Preset"), T("K و M أحدث نماذج Transformer عالية الدقة", "Presets K & M select the latest Transformer models"), _cmbDlssPreset));
+            _cmbFrameRate = CreateCombo(new string[] { "120", "60", "40", "30", "20" });
             s1.Children.Add(CreateFieldRow(T("سقف الإطارات الأساسية", "Native Base FPS Cap"), T("يُطبق لحظياً داخل اللعبة", "Updates live while playing"), _cmbFrameRate));
             _cmbFrameGenerator = CreateCombo(new string[] { "dlss", "fsr", "xess" });
             s1.Children.Add(CreateFieldRow(T("مولّد الإطارات", "Frame Generator"), null, _cmbFrameGenerator));
@@ -1060,9 +1064,9 @@ namespace FrdApp
             s1.Children.Add(CreateFieldRow(T("استجابة NVIDIA Reflex", "NVIDIA Reflex Low Latency"), T("يقلل زمن استجابة الماوس واليد فوراً", "Minimizes render queue latency live"), _cmbReflex));
             UniformGrid t1 = new UniformGrid { Columns = 2 };
             _chkVsync = CreateCheck(T("مزامنة عمودية (V-Sync)", "Vertical Sync (V-Sync)"), T("إيقافها يقلل التأخير على شاشات G-Sync / FreeSync", "Leave off for lowest latency on VRR displays"));
-            _chkRayRecon = CreateCheck("DLSS Ray Reconstruction", T("تنعيم انعكاسات وإضاءة تتبع الأشعة بالذكاء الاصطناعي", "AI denoiser for ray-traced reflections & shadows"));
+            _chkRayRecon = CreateCheck("DLSS Ray Reconstruction", T("تجريبي — أوقفه مع توليد الإطارات لمنع كراش 0x887A0006", "Experimental — keep OFF with Frame Gen to prevent 0x887A0006 crash"));
             _chkNeuralRender = CreateCheck("DLSS 5 Neural Rendering", T("ثقيل جداً — يُنصح بإيقافه على كروت 8–12GB لمنع اللاك والدروبات", "Very heavy — leave OFF on 8–12GB GPUs to prevent frame drops"));
-            _chkFrameWarp = CreateCheck("Reflex 2 Frame Warp", T("تجريبي — تحديث زاوية الكاميرا لحظياً", "Experimental late-stage camera warp"));
+            _chkFrameWarp = CreateCheck("Reflex 2 Frame Warp", T("تجريبي — يسبب تعليق الكرت إذا فُعّل مع توليد الإطارات 2x/4x", "Experimental — causes GPU hang if combined with 2x/4x Frame Gen"));
             t1.Children.Add(_chkVsync);
             t1.Children.Add(_chkRayRecon);
             t1.Children.Add(_chkNeuralRender);
@@ -1113,7 +1117,7 @@ namespace FrdApp
             UniformGrid t3 = new UniformGrid { Columns = 3 };
             _chkFramePacing = CreateCheck(T("تنظيم الإطارات السلس", "Smooth Frame Pacing"), T("يمنع تذبذب وقت الإطار لنعومة ثابتة", "Adaptive frame pacer for consistent frametimes"));
             _chkRainFix = CreateCheck(T("إصلاح المطر والسماء", "Rain & Sky Weather Fix"), T("مطابقة إضاءة السماء أثناء المطر", "Matches sky lighting to rain"));
-            _chkAsyncCompute = CreateCheck(T("الحوسبة غير المتزامنة (Async)", "Asynchronous Compute"), T("استغلال طوابير الكرت المتوازية", "Parallel GPU compute queue execution"));
+            _chkAsyncCompute = CreateCheck(T("الحوسبة غير المتزامنة (Async)", "Asynchronous Compute"), T("إيقافه يمنع تعارض طوابير DX12 وكراش 0x887A0006 مع DLSS 4x", "Leave OFF with DLSS 3x/4x to prevent DX12 relay-fence GPU hangs"));
             _chkMotionBlur = CreateCheck(T("ضبابية الحركة", "Motion Blur"), null);
             _chkHeatHaze = CreateCheck(T("سراب الحرارة", "Heat Haze"), null);
             _chkPerfOverlay = CreateCheck(T("لوحة أداء FRD (F9)", "FRD Performance HUD (F9)"), null);
@@ -1238,6 +1242,10 @@ namespace FrdApp
             btnImpZip.Margin = new Thickness(0, 0, 8, 8);
             btnImpZip.Click += OnImportSaveFileClicked;
 
+            Button btnStarter = CreateButton(T("حقن التخزينات المدمجة (16 تخزينة)", "Inject Bundled Saves (16 Slots)"), "FrdSecondaryButton", "\uE896");
+            btnStarter.Margin = new Thickness(0, 0, 8, 8);
+            btnStarter.Click += OnInjectStarterSavesClicked;
+
             Button btnImpDir = CreateButton(T("استيراد مجلد حفظ", "Import Save Folder"), "FrdSecondaryButton", "\uE8B7");
             btnImpDir.Margin = new Thickness(0, 0, 8, 8);
             btnImpDir.Click += OnImportSaveFolderClicked;
@@ -1259,6 +1267,7 @@ namespace FrdApp
             btnRefreshSaves.Click += delegate { RefreshSavesList(); };
 
             actions.Children.Add(btnImpZip);
+            actions.Children.Add(btnStarter);
             actions.Children.Add(btnImpDir);
             actions.Children.Add(btnBackup);
             actions.Children.Add(btnOpenDir);
@@ -1316,6 +1325,18 @@ namespace FrdApp
             s.Children.Add(_modsListPanel);
             c.Child = s;
             sp.Children.Add(c);
+
+            Border cLib = CreateCard();
+            StackPanel sLib = new StackPanel();
+            sLib.Children.Add(CreateSectionTitle("\uE8F1",
+                T("مكتبة المودات والتعريب المدمجة (حقن ذكي بضغطة واحدة)", "Built-in Arabic & Gameplay Mod Library (One-Click Inject)"),
+                T("مودات معرّبة وجاهزة مدمجة داخل البورت — اضغط «حقن وتثبيت» لتفعيل أي مود فوراً بدون برامج خارجية.",
+                  "Pre-integrated localized & gameplay mod packs — click 'Inject Mod' to install directly into FRD Engine.")));
+            _modLibPanel = new StackPanel();
+            sLib.Children.Add(_modLibPanel);
+            cLib.Child = sLib;
+            sp.Children.Add(cLib);
+
             sv.Content = sp;
             return sv;
         }
@@ -1821,6 +1842,7 @@ namespace FrdApp
             else
                 _rbSmooth.IsChecked = true;
 
+            if (_cmbRenderer != null) SelectCombo(_cmbRenderer, string.IsNullOrWhiteSpace(_cfg.RendererMode) ? "compatibility" : _cfg.RendererMode);
             SelectCombo(_cmbConsole, _cfg.ConsoleModel);
             SelectCombo(_cmbResolution, _cfg.Resolution);
             SelectCombo(_cmbDisplayMode, GetSetting("display_mode", "borderless"));
@@ -1906,6 +1928,7 @@ namespace FrdApp
         public void SaveControlsToConfig()
         {
             _cfg.GameDir = (_txtGameDir.Text ?? "").Trim();
+            if (_cmbRenderer != null) _cfg.RendererMode = GetCombo(_cmbRenderer, "compatibility");
             _cfg.ConsoleModel = GetCombo(_cmbConsole, "series-s");
             _cfg.Resolution = GetCombo(_cmbResolution, "1920x1080");
             string[] resParts = (_cfg.Resolution ?? "").Split('x');
@@ -2156,14 +2179,24 @@ namespace FrdApp
 
             if (_cfg.UnlockAddons)
                 psi.EnvironmentVariables["LARP_OWNED"] = "9PN4LLBR8RCH,9PLVSSH8849X";
+            if (_cfg.ResizableBar)
+                psi.EnvironmentVariables["LARP_REBAR"] = "1";
+            if (_cfg.WeatherFix)
+                psi.EnvironmentVariables["LARP_WEATHER_FIX"] = "1";
 
             if (_cfg.SubrenderWorkers >= 5 && _cfg.SubrenderWorkers <= 8)
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.SubrenderWorkers.ToString();
 
             psi.EnvironmentVariables["LARP_PERF_OVERLAY"] = _cfg.PerfOverlay ? "1" : "0";
+            psi.EnvironmentVariables["LARP_FRAME_WARP_WITH_FG"] = "0";
             if (_cfg.Vsync) psi.EnvironmentVariables["LARP_VSYNC"] = "1";
             if (!_cfg.AllowTearing) psi.EnvironmentVariables["LARP_NO_TEARING"] = "1";
-            if (!_cfg.AsyncCompute) psi.EnvironmentVariables["LARP_ASYNC_COMPUTE"] = "0";
+            string activeFg = GetSetting("frame_generation", "off");
+            bool isMfg = string.Equals(activeFg, "3x", StringComparison.OrdinalIgnoreCase) || string.Equals(activeFg, "4x", StringComparison.OrdinalIgnoreCase);
+            if (!_cfg.AsyncCompute || isMfg)
+            {
+                psi.EnvironmentVariables["LARP_ASYNC_COMPUTE"] = "0";
+            }
 
             if (_cfg.DisableMods)
                 psi.EnvironmentVariables["LARP_NO_MODS"] = "1";
@@ -2298,10 +2331,20 @@ namespace FrdApp
             }
 
             string gameExe = System.IO.Path.Combine(_cfg.GameDir, "game_scarlett_master.exe");
+            bool useNative = string.Equals(_cfg.RendererMode, "native", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(System.IO.Path.Combine(FrdPaths.NativeDir, "vodka-native.exe"));
             StringBuilder args = new StringBuilder();
-            args.Append("run \"").Append(gameExe).Append("\" --execute --console ").Append(_cfg.ConsoleModel);
-            args.Append(" --");
-            if (_cfg.SkipIntro) args.Append(" -skipToIIS");
+            if (useNative)
+            {
+                string natRes = string.IsNullOrWhiteSpace(_cfg.Resolution) ? "auto" : _cfg.Resolution.Trim();
+                args.Append("--native play \"").Append(_cfg.GameDir).Append("\" --resolution ").Append(natRes);
+            }
+            else
+            {
+                args.Append("run \"").Append(gameExe).Append("\" --execute --console ").Append(_cfg.ConsoleModel);
+                args.Append(" --");
+                if (_cfg.SkipIntro) args.Append(" -skipToIIS");
+            }
             StartEngineProcess(args.ToString(), true, trueKeysCompat);
             if (_cfg.AutoMinimize) WindowState = WindowState.Minimized;
         }
@@ -2318,7 +2361,12 @@ namespace FrdApp
             bool tk;
             FrdLaunchGuard.PreLaunchHeal(_cfg, _device ?? FrdHardware.ProbeSystem(), AppendLog, out tk);
             SelectTab(8);
-            StartEngineProcess("prepare-shaders \"" + _cfg.GameDir + "\" --pipelines", false, false);
+            bool useNativePrep = string.Equals(_cfg.RendererMode, "native", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(System.IO.Path.Combine(FrdPaths.NativeDir, "vodka-native.exe"));
+            string prepArgs = useNativePrep
+                ? ("--native prepare \"" + _cfg.GameDir + "\" --fetch")
+                : ("prepare-shaders \"" + _cfg.GameDir + "\" --pipelines");
+            StartEngineProcess(prepArgs, false, false);
         }
 
         private void StartEngineProcess(string args, bool isPlay, bool trueKeysWindowMouse)
@@ -2563,6 +2611,28 @@ namespace FrdApp
             }
         }
 
+        private void OnInjectStarterSavesClicked(object sender, RoutedEventArgs e)
+        {
+            if (_activeProcess != null && !_activeProcess.HasExited)
+            {
+                MessageBox.Show(this, T("أغلق اللعبة بأمان أولاً قبل حقن التخزينات.", "Close the game safely before injecting save slots."), "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                int injected = FrdSaves.InjectStarterSaves(false);
+                RefreshSavesList();
+                if (injected > 0)
+                    SetStatus(T("✔ تم حقن ودمج " + injected + " تخزينة قصة جاهزة داخل البورت بنجاح!", "✔ Smart-injected " + injected + " bundled story save slot(s) into FRD Engine!"));
+                else
+                    SetStatus(T("جميع التخزينات المدمجة موجودة ومحدثة بالفعل في البورت.", "All bundled story save slots are already present and up to date."));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void OnAddModClicked(object sender, RoutedEventArgs e)
         {
             System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog();
@@ -2590,6 +2660,7 @@ namespace FrdApp
         {
             if (_modsListPanel == null) return;
             _modsListPanel.Children.Clear();
+            RefreshModLibraryPanel();
             List<ModItemInfo> items = FrdMods.ScanMods();
 
             if (items.Count == 0)
@@ -2641,6 +2712,60 @@ namespace FrdApp
                 g.Children.Add(act);
                 row.Child = g;
                 _modsListPanel.Children.Add(row);
+            }
+        }
+
+        private void RefreshModLibraryPanel()
+        {
+            if (_modLibPanel == null) return;
+            _modLibPanel.Children.Clear();
+            List<ModPackInfo> packs = FrdMods.ScanModLibrary();
+            if (packs.Count == 0)
+            {
+                _modLibPanel.Children.Add(new TextBlock
+                {
+                    Text = T("ضع أي حزم مودات (.zip) في Engine\\mod-library لتظهر هنا جاهزة للحقن بضغطة واحدة.", "Place mod packs (.zip) in Engine\\mod-library for one-click injection."),
+                    FontSize = 12.5,
+                    Foreground = TextMuted
+                });
+                return;
+            }
+            foreach (ModPackInfo pack in packs)
+            {
+                ModPackInfo cap = pack;
+                Border row = CreateRow();
+                Grid g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(CreateIconBadge("\uE8F1", VicePink));
+
+                StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
+                info.Children.Add(new TextBlock { Text = IsAr ? cap.TitleAr : cap.TitleEn, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary });
+                double mb = Math.Round(cap.SizeBytes / 1048576.0, 2);
+                string sizeStr = mb >= 1.0 ? (mb + " MB") : (Math.Max(1L, cap.SizeBytes / 1024L) + " KB");
+                info.Children.Add(new TextBlock { Text = (IsAr ? cap.DescAr : cap.DescEn) + " • " + sizeStr, FontSize = 11.5, Foreground = TextMuted });
+                Grid.SetColumn(info, 1);
+                g.Children.Add(info);
+
+                Button btnInj = CreateButton(T("حقن وتثبيت", "Inject Mod"), "FrdPrimaryButton", "\uE896");
+                btnInj.Click += delegate
+                {
+                    try
+                    {
+                        int n = FrdMods.InstallLibraryPack(cap);
+                        RefreshModsList();
+                        SetStatus(T("✔ تم حقن وتفعيل مود «" + cap.TitleAr + "» (" + n + " ملف) بنجاح!", "✔ Injected '" + cap.TitleEn + "' (" + n + " files) successfully!"));
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                };
+                Grid.SetColumn(btnInj, 2);
+                g.Children.Add(btnInj);
+                row.Child = g;
+                _modLibPanel.Children.Add(row);
             }
         }
 

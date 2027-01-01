@@ -22,8 +22,8 @@ using System.Windows.Threading;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
 
 namespace FrdApp
 {
@@ -47,7 +47,7 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "2.0.0";
+        public const string AppVersion = "2.0.1";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
@@ -2189,6 +2189,14 @@ namespace FrdApp
 
             psi.EnvironmentVariables["LARP_PERF_OVERLAY"] = _cfg.PerfOverlay ? "1" : "0";
             psi.EnvironmentVariables["LARP_FRAME_WARP_WITH_FG"] = "0";
+            // Anti-0x887A0006 GPU Hang Shield: prevent unbuilt-BVH ray hangs, 37-flight relay-fence floods, and rrraw faults
+            psi.EnvironmentVariables["LARP_DROP_UNBUILT_RT"] = "1";
+            psi.EnvironmentVariables["LARP_SEND_AS_PREPARED"] = "0";
+            if (!string.Equals(GetSetting("ray_reconstruction", "off"), "on", StringComparison.OrdinalIgnoreCase))
+            {
+                psi.EnvironmentVariables["LARP_RR"] = "0";
+                psi.EnvironmentVariables["LARP_RR_RAW"] = "0";
+            }
             if (_cfg.Vsync) psi.EnvironmentVariables["LARP_VSYNC"] = "1";
             if (!_cfg.AllowTearing) psi.EnvironmentVariables["LARP_NO_TEARING"] = "1";
             string activeFg = GetSetting("frame_generation", "off");
@@ -2196,6 +2204,7 @@ namespace FrdApp
             if (!_cfg.AsyncCompute || isMfg)
             {
                 psi.EnvironmentVariables["LARP_ASYNC_COMPUTE"] = "0";
+                psi.EnvironmentVariables["LARP_ONE_QUEUE"] = "1";
             }
 
             if (_cfg.DisableMods)

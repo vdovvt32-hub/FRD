@@ -26,8 +26,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("2.0.1.0")]
-[assembly: AssemblyFileVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace FrdSetup
 {
@@ -97,7 +97,7 @@ namespace FrdSetup
     public static class SetupPayload
     {
         public const string Magic = "FRDSET01";
-        public const string Version = "2.0.1";
+        public const string Version = "2.2.0";
         public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FRDEngine";
 
         [DllImport("shell32.dll")]

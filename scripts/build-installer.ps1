@@ -69,14 +69,14 @@ try {
     $stageEngine = Join-Path $stageDir 'Engine'
     New-Item -ItemType Directory -Path $stageEngine -Force | Out-Null
     Copy-Item -LiteralPath $coreExe -Destination (Join-Path $stageEngine 'FRD-Core.exe') -Force
-    foreach ($engExtra in @('LICENSE', 'SDL3.dll', 'sdl3-license.txt', 'gtavi_ar_dict.bin', 'gtavi_ar_font.cfx', 'evail-keys.ini')) {
+    foreach ($engExtra in @('LICENSE', 'SDL3.dll', 'sdl3-license.txt', 'gtavi_ar_dict.bin', 'gtavi_ar_font.cfx', 'evail-keys.ini', 'vise_core.dll', 'xinput1_4.dll', 'vise.ini', 'vise-bundle.json')) {
         $ep = Join-Path $root ("Engine\" + $engExtra)
         if (Test-Path -LiteralPath $ep -PathType Leaf) {
             Copy-Item -LiteralPath $ep -Destination (Join-Path $stageEngine $engExtra) -Force
         }
     }
 
-    foreach ($sub in @('D3D12', 'shader-replace', 'native', 'starter-saves', 'licenses')) {
+    foreach ($sub in @('D3D12', 'shader-replace', 'native', 'starter-saves', 'plugins', 'profiles', 'scripts', 'licenses')) {
         $srcSub = Join-Path $root ("Engine\" + $sub)
         if (Test-Path -LiteralPath $srcSub -PathType Container) {
             Copy-Item -LiteralPath $srcSub -Destination (Join-Path $stageEngine $sub) -Recurse -Force
@@ -85,14 +85,16 @@ try {
 
     $stageMods = Join-Path $stageEngine 'mods'
     New-Item -ItemType Directory -Path $stageMods -Force | Out-Null
-    foreach ($coreMod in @('MeerabArabic.dll', 'ViceHook.dll', 'ViceHook.ini', 'drivehud-meerab.ini')) {
+    foreach ($coreMod in @('MeerabArabic.dll', 'MeerabNative-room.dll', 'drivehud.dll', 'ViceHook.dll', 'ViceHook.ini', 'drivehud-meerab.ini')) {
         $mp = Join-Path $root ("Engine\mods\" + $coreMod)
         if (Test-Path -LiteralPath $mp -PathType Leaf) {
             Copy-Item -LiteralPath $mp -Destination (Join-Path $stageMods $coreMod) -Force
         }
     }
-    if (Test-Path -LiteralPath (Join-Path $root 'Engine\mods\drivehud') -PathType Container) {
-        Copy-Item -LiteralPath (Join-Path $root 'Engine\mods\drivehud') -Destination (Join-Path $stageMods 'drivehud') -Recurse -Force
+    foreach ($modSubDir in @('drivehud', 'FightClub')) {
+        if (Test-Path -LiteralPath (Join-Path $root ("Engine\mods\" + $modSubDir)) -PathType Container) {
+            Copy-Item -LiteralPath (Join-Path $root ("Engine\mods\" + $modSubDir)) -Destination (Join-Path $stageMods $modSubDir) -Recurse -Force
+        }
     }
 
     $srcProfiles = Join-Path $root 'Profiles'

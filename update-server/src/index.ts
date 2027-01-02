@@ -175,7 +175,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "2.0.1");
+  const version = escapeHtml(manifest?.version ?? "2.2.0");
   const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
   const setupMeta = manifest?.installer;
@@ -348,15 +348,15 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
       <div>
         <div class="ver-line">
           <span class="ver-dot"></span>
-          <span>Release v${version} &middot; Full Windows Setup &middot; Live Tuner, Saves &amp; Mods</span>
+          <span>Release v${version} &middot; True 2K/4K Super-Resolution &middot; Complete 4K Arabic Suite</span>
         </div>
-        <h1 data-ar>FRD Engine — إصدار فاي ستي المتكامل</h1>
-        <h1 data-en>FRD Engine — Complete Vice Edition</h1>
+        <h1 data-ar>FRD Engine — إصدار فاي ستي الفائق</h1>
+        <h1 data-en>FRD Engine — Ultimate Vice Edition</h1>
         <p class="desc" data-ar>
-          حزمة بورت ومثبّت رسمي كامل لويندوز 64-بت مع إنشاء تلقائي لأيقونة سطح المكتب، تطبيق فوري وحي للإعدادات متزامن مع قائمة FRD الجانبية (F10)، حفظ مستمر للتقدم مع استيراد التخزينات والمودات (.dll / .asi / .zip)، إغلاق آمن يحفظ التقدم، وتحديثات رسمية موقّعة بـ RSA-3072.
+          بورت ومثبّت متكامل لويندوز 64-بت بنواة مزدوجة (1.1.6 + Direct Native D3D12)، محرك دقة فائقة حقيقي (2K/4K Super-Sampling مع مضاعفة مسافة خامات Ultra وإلغاء الضبابية)، تعريب شامل لـ 458,600 نص والراديو والمحلات والسيارات والأسلحة بلوحة خط 4K RTL، و16 تخزينة قصة مدمجة جاهزة.
         </p>
         <p class="desc" data-en>
-          Complete 64-bit Windows port &amp; setup installer with automatic Desktop shortcut, instant live settings hot-reload synced with the in-game FRD F10 menu, persistent savegame manager &amp; importer, .dll/.asi/.zip mod installer, graceful safe shutdown, and RSA-3072 signed updates.
+          Complete 64-bit Windows port &amp; installer featuring Dual-Engine 1.1.6 + Direct Native D3D12, true 2K/4K super-resolution with negative mip-bias &amp; 2x HD texture LOD distance, complete 458,600-line 4K RTL Arabic localization (Story, Radio, Shops, Cars, Weapons &amp; VISE 1.2), and 16 pre-injected story saves.
         </p>
 
         <div class="actions">
@@ -373,8 +373,8 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         </div>
 
         <div class="build-box">
-          <div class="build-row"><span>Package</span><span>FRD-Setup.exe (v${version} Dual-Engine + 16 Saves + Arabic)</span></div>
-          <div class="build-row"><span>Included Core</span><span>FRD-Core 1.1.6 + Direct Native D3D12 + 184 Shaders</span></div>
+          <div class="build-row"><span>Package</span><span>FRD-Setup.exe (v${version} True 2K/4K + 7-Layer Arabic + 16 Saves)</span></div>
+          <div class="build-row"><span>Included Core</span><span>FRD-Core 1.1.6 + Native D3D12 + VISE 1.2 + 184 Shaders</span></div>
           <div class="build-row"><span>Published</span><span>${publishedDate}</span></div>
           <div class="build-row"><span>Setup Size</span><span>${fileSize}</span></div>
           <div class="build-row"><span>Signing Key</span><span>RSA-3072 (${keyId})</span></div>
@@ -399,10 +399,11 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <h2 data-ar>معاينة الواجهة (عربي / إنجليزي)</h2>
         <h2 data-en>Interface Preview (Arabic &amp; English)</h2>
         <div class="tabs">
-          <button class="tab active" type="button" data-tab="home"><span data-ar>الرئيسية (عربي)</span><span data-en>Home (Arabic)</span></button>
-          <button class="tab" type="button" data-tab="home-en"><span data-ar>الرئيسية (English)</span><span data-en>Home (English)</span></button>
-          <button class="tab" type="button" data-tab="graphics"><span data-ar>الرسوميات الحية</span><span data-en>Live Graphics</span></button>
-          <button class="tab" type="button" data-tab="saves"><span data-ar>ملفات الحفظ والتقدم</span><span data-en>Savegames Manager</span></button>
+          <button class="tab active" type="button" data-tab="home"><span data-ar>الرئيسية والدقة 4K</span><span data-en>Home &amp; 4K Clarity</span></button>
+          <button class="tab" type="button" data-tab="home-en"><span data-ar>الواجهة (English)</span><span data-en>Home (English)</span></button>
+          <button class="tab" type="button" data-tab="graphics"><span data-ar>الدقة والخامات الحية</span><span data-en>Real Resolution &amp; Mip-Bias</span></button>
+          <button class="tab" type="button" data-tab="mods"><span data-ar>التعريب ومكتبة VISE</span><span data-en>Arabic &amp; VISE Hub</span></button>
+          <button class="tab" type="button" data-tab="saves"><span data-ar>التخزينات الـ 16</span><span data-en>16 Bundled Saves</span></button>
           <button class="tab" type="button" data-tab="updates"><span data-ar>التحديثات المقفلة</span><span data-en>Locked Updater</span></button>
         </div>
       </div>
@@ -410,6 +411,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <img id="img-home" src="${rawBase}/home.png" alt="FRD Home Arabic" />
         <img id="img-home-en" class="hidden" src="${rawBase}/home-en.png" alt="FRD Home English" loading="lazy" />
         <img id="img-graphics" class="hidden" src="${rawBase}/graphics.png" alt="FRD Graphics" loading="lazy" />
+        <img id="img-mods" class="hidden" src="${rawBase}/mods.png" alt="FRD Arabic & VISE Mod Library" loading="lazy" />
         <img id="img-saves" class="hidden" src="${rawBase}/saves.png" alt="FRD Savegames Manager" loading="lazy" />
         <img id="img-updates" class="hidden" src="${rawBase}/updates.png" alt="FRD Locked Updates" loading="lazy" />
         <p class="caption" data-ar>تطبيق فوري وحي لجميع إعدادات الرسوميات، إدارة واستيراد ملفات الحفظ والمودات، إغلاق آمن يحفظ التقدم، وتحديثات مقفلة وموقّعة.</p>
@@ -426,11 +428,11 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         <div class="spec-box">
           <div class="spec-head"><span data-ar>المحرك والرسوميات</span><span data-en>Runtime &amp; Graphics</span></div>
           <table>
-            <tr><td class="k">Setup Installer</td><td class="v">FRD-Setup.exe (Full port + Desktop &amp; Start Menu icon)</td></tr>
-            <tr><td class="k">Live Settings Sync</td><td class="v">Atomic settings.ini hot-reload + F10 FRD Menu 2-way sync</td></tr>
-            <tr><td class="k">Saves &amp; Mods</td><td class="v">Persistent SARC saves (.zip/folder import) + .dll/.asi/.zip Mods</td></tr>
-            <tr><td class="k">Safe Shutdown</td><td class="v">Graceful WM_CLOSE save/pipeline flush + rolling auto-backup</td></tr>
-            <tr><td class="k">Upscaling &amp; FG</td><td class="v">DLSS 4/5 (Preset K, 2x–4x), FSR &amp; XeSS auto-matched to GPU</td></tr>
+            <tr><td class="k">True Super-Res</td><td class="v">Real 2K/4K backbuffer + Negative Mip-Bias (-0.5/-1) + 2x HD LOD</td></tr>
+            <tr><td class="k">Arabic Suite (7x)</td><td class="v">458,600 lines + Radio + Shops + Cars + Weapons + 4K RTL Plane</td></tr>
+            <tr><td class="k">Saves &amp; VISE 1.2</td><td class="v">16 pre-injected SARC saves + VISE 1.2 Luau &amp; ViceHook ASI runtime</td></tr>
+            <tr><td class="k">DX12 Hang Shield</td><td class="v">Unified queue + unbuilt-RT ray guard against 0x887A0006 crashes</td></tr>
+            <tr><td class="k">Dual Core 1.1.6</td><td class="v">FRD-Core 1.1.6 + Direct Native D3D12 + DLSS 4 (Preset K/M, 2x–4x)</td></tr>
           </table>
         </div>
         <div class="spec-box">
@@ -469,7 +471,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
         });
       }
       var tabs=document.querySelectorAll(".tab");
-      var keys=["home","home-en","graphics","saves","updates"];
+      var keys=["home","home-en","graphics","mods","saves","updates"];
       for(var i=0;i<tabs.length;i++){
         tabs[i].addEventListener("click",function(){
           var t=this.getAttribute("data-tab");

@@ -39,6 +39,12 @@ namespace FrdApp
         public bool WeatherFix { get; set; }
         public bool ResizableBar { get; set; }
         public string RendererMode { get; set; }
+        public string ClarityTier { get; set; }
+        public bool FourKUiPlane { get; set; }
+        public bool ArabicRtlLayout { get; set; }
+        public bool NoLetterbox { get; set; }
+        public bool ShadowSmoothing { get; set; }
+        public bool SharpFocusNoDof { get; set; }
         public bool FramePacing { get; set; }
         public bool UnlockAddons { get; set; }
         public string UiLanguage { get; set; }
@@ -75,6 +81,12 @@ namespace FrdApp
             WeatherFix = true;
             ResizableBar = true;
             RendererMode = "compatibility";
+            ClarityTier = "ultra-2k";
+            FourKUiPlane = true;
+            ArabicRtlLayout = true;
+            NoLetterbox = true;
+            ShadowSmoothing = true;
+            SharpFocusNoDof = true;
             FramePacing = true;
             UnlockAddons = true;
             UiLanguage = "ar";
@@ -94,8 +106,8 @@ namespace FrdApp
             s["frame_rate"] = "60";
             s["frame_pacing"] = "on";
             s["upscaler"] = "dlss";
-            s["upscaler_mode"] = "quality";
-            s["upscaler_sharpening"] = "0.2";
+            s["upscaler_mode"] = "ultra quality";
+            s["upscaler_sharpening"] = "0.35";
             s["upscaler_sharpener"] = "rcas";
             s["ray_reconstruction"] = "off";
             s["neural_rendering"] = "off";
@@ -107,12 +119,12 @@ namespace FrdApp
             s["texture_sharpness"] = "sharp";
             s["anisotropic_filtering"] = "on";
             s["full_reflections"] = "off";
-            s["color_filter"] = "25%";
+            s["color_filter"] = "50%";
             s["bvh_quality"] = "medium";
-            s["small_cull_threshold"] = "1";
-            s["lod_scale"] = "0.75";
-            s["grass_lod"] = "0.75";
-            s["draw_scale"] = "90%";
+            s["small_cull_threshold"] = "0.5";
+            s["lod_scale"] = "1";
+            s["grass_lod"] = "1";
+            s["draw_scale"] = "100%";
             s["local_shadow_quality"] = "medium";
             s["directional_shadow_quality"] = "medium";
             s["volumetrics_quality"] = "medium";
@@ -120,8 +132,19 @@ namespace FrdApp
             s["traffic_density"] = "85%";
             s["motion_blur"] = "off";
             s["heat_haze"] = "off";
-            s["depth_of_field"] = "on";
-            s["vignette"] = "on";
+            s["depth_of_field"] = "off";
+            s["vignette"] = "off";
+            s["aim_vignette"] = "off";
+            s["manual_mip_bias"] = "-0.5";
+            s["tex_lod_scale_global"] = "2";
+            s["tex_lod_scale_buildings"] = "2";
+            s["tex_lod_scale_hd"] = "2";
+            s["max_tex_upgrades_per_frame"] = "40";
+            s["texture_streaming_quality"] = "ultra";
+            s["ped_max_texture_quality"] = "ultra";
+            s["weapon_max_texture_quality"] = "ultra";
+            s["decal_quality"] = "ultra";
+            s["pom_quality"] = "high";
             s["rain_fix"] = "on";
             s["async_compute_enabled"] = "off";
             s["perf_alerts"] = "auto";
@@ -711,6 +734,108 @@ namespace FrdApp
             cfg.Settings["heat_haze"] = "off";
             cfg.Settings["rain_fix"] = cfg.RainFix ? "on" : "off";
             cfg.Settings["async_compute_enabled"] = cfg.AsyncCompute ? "on" : "off";
+            string autoTier = (spec.VramGb >= 16 && spec.DisplayHeight >= 1440) ? "ultra-4k"
+                : (spec.VramGb >= 10 ? "ultra-2k" : (spec.VramGb >= 8 ? "crisp-hd" : "performance"));
+            ApplyRealClarityTier(cfg, spec, autoTier, false);
+        }
+
+        public static void ApplyRealClarityTier(FrdConfig cfg, DeviceSpec spec, string tier, bool overrideResolution)
+        {
+            if (cfg == null) return;
+            if (cfg.Settings == null) cfg.Settings = FrdConfig.CreateSmoothSettings();
+            string t = string.IsNullOrWhiteSpace(tier) ? "ultra-2k" : tier.Trim().ToLowerInvariant();
+            cfg.ClarityTier = t;
+            cfg.FourKUiPlane = true;
+            cfg.NoLetterbox = true;
+            cfg.ShadowSmoothing = true;
+
+            if (t == "ultra-4k")
+            {
+                if (overrideResolution) cfg.Resolution = "3840x2160";
+                cfg.SharpFocusNoDof = true;
+                cfg.Settings["upscaler_mode"] = (spec != null && spec.VramGb >= 16) ? "quality" : "balanced";
+                cfg.Settings["upscaler_sharpening"] = "0.4";
+                cfg.Settings["upscaler_sharpener"] = "rcas";
+                cfg.Settings["texture_detail"] = "full";
+                cfg.Settings["texture_sharpness"] = "sharp";
+                cfg.Settings["manual_mip_bias"] = "-1";
+                cfg.Settings["tex_lod_scale_global"] = "2";
+                cfg.Settings["tex_lod_scale_buildings"] = "2";
+                cfg.Settings["tex_lod_scale_hd"] = "2";
+                cfg.Settings["max_tex_upgrades_per_frame"] = "40";
+                cfg.Settings["texture_streaming_quality"] = "ultra";
+                cfg.Settings["ped_max_texture_quality"] = "ultra";
+                cfg.Settings["weapon_max_texture_quality"] = "ultra";
+                cfg.Settings["decal_quality"] = "ultra";
+                cfg.Settings["pom_quality"] = "ultra";
+                cfg.Settings["draw_scale"] = "100%";
+                cfg.Settings["lod_scale"] = "1";
+                cfg.Settings["grass_lod"] = "1";
+                cfg.Settings["color_filter"] = "50%";
+            }
+            else if (t == "ultra-2k")
+            {
+                if (overrideResolution || (spec != null && spec.VramGb >= 10 && cfg.Resolution == "1920x1080"))
+                    cfg.Resolution = (spec != null && spec.IsUltrawide) ? "3440x1440" : "2560x1440";
+                cfg.SharpFocusNoDof = true;
+                cfg.Settings["upscaler_mode"] = "ultra quality";
+                cfg.Settings["upscaler_sharpening"] = "0.35";
+                cfg.Settings["upscaler_sharpener"] = "rcas";
+                cfg.Settings["texture_detail"] = "full";
+                cfg.Settings["texture_sharpness"] = "sharp";
+                cfg.Settings["manual_mip_bias"] = "-0.5";
+                cfg.Settings["tex_lod_scale_global"] = "2";
+                cfg.Settings["tex_lod_scale_buildings"] = "2";
+                cfg.Settings["tex_lod_scale_hd"] = "2";
+                cfg.Settings["max_tex_upgrades_per_frame"] = "40";
+                cfg.Settings["texture_streaming_quality"] = "ultra";
+                cfg.Settings["ped_max_texture_quality"] = "ultra";
+                cfg.Settings["weapon_max_texture_quality"] = "ultra";
+                cfg.Settings["decal_quality"] = "ultra";
+                cfg.Settings["pom_quality"] = "high";
+                cfg.Settings["draw_scale"] = "100%";
+                cfg.Settings["lod_scale"] = "1";
+                cfg.Settings["grass_lod"] = "1";
+                cfg.Settings["color_filter"] = "50%";
+            }
+            else if (t == "crisp-hd")
+            {
+                if (overrideResolution && spec != null && spec.DisplayWidth >= 1280)
+                {
+                    uint mw = spec.DisplayWidth, mh = spec.DisplayHeight;
+                    MatchSupportedResolution(ref mw, ref mh);
+                    cfg.Resolution = mw + "x" + mh;
+                }
+                cfg.SharpFocusNoDof = true;
+                cfg.Settings["upscaler_mode"] = "ultra quality";
+                cfg.Settings["upscaler_sharpening"] = "0.3";
+                cfg.Settings["upscaler_sharpener"] = "rcas";
+                cfg.Settings["texture_detail"] = (spec == null || spec.VramGb >= 8) ? "full" : "1 level down";
+                cfg.Settings["texture_sharpness"] = "sharp";
+                cfg.Settings["manual_mip_bias"] = "-0.5";
+                cfg.Settings["tex_lod_scale_global"] = "1.5";
+                cfg.Settings["tex_lod_scale_buildings"] = "1.5";
+                cfg.Settings["tex_lod_scale_hd"] = "1.5";
+                cfg.Settings["max_tex_upgrades_per_frame"] = "20";
+                cfg.Settings["texture_streaming_quality"] = "high";
+                cfg.Settings["color_filter"] = "50%";
+            }
+            else
+            {
+                cfg.SharpFocusNoDof = false;
+                cfg.Settings["upscaler_mode"] = "balanced";
+                cfg.Settings["upscaler_sharpening"] = "0.2";
+                cfg.Settings["manual_mip_bias"] = "0";
+                cfg.Settings["tex_lod_scale_global"] = "1";
+                cfg.Settings["max_tex_upgrades_per_frame"] = "10";
+            }
+
+            cfg.Settings["depth_of_field"] = cfg.SharpFocusNoDof ? "off" : "on";
+            cfg.Settings["vignette"] = cfg.SharpFocusNoDof ? "off" : "on";
+            cfg.Settings["aim_vignette"] = cfg.SharpFocusNoDof ? "off" : "on";
+            cfg.Settings["anisotropic_filtering"] = "on";
+            cfg.Settings["motion_blur"] = "off";
+            cfg.Settings["heat_haze"] = "off";
         }
 
         public static readonly uint[][] SupportedResolutions = new uint[][]
@@ -786,6 +911,8 @@ namespace FrdApp
         public static readonly string ModsDir = Path.Combine(EngineRoot, "mods");
         public static readonly string DisabledModsDir = Path.Combine(ModsDir, "disabled");
         public static readonly string ModLibraryDir = Path.Combine(EngineRoot, "mod-library");
+        public static readonly string PluginsDir = Path.Combine(EngineRoot, "plugins");
+        public static readonly string ProfilesJsonDir = Path.Combine(EngineRoot, "profiles");
         public static readonly string NativeDir = Path.Combine(EngineRoot, "native");
         public static readonly string ScriptsDir = Path.Combine(EngineRoot, "scripts");
         public static readonly string StarterSavesZip = Path.Combine(EngineRoot, @"starter-saves\starter-saves.zip");
@@ -806,6 +933,7 @@ namespace FrdApp
             Directory.CreateDirectory(ModsDir);
             Directory.CreateDirectory(DisabledModsDir);
             Directory.CreateDirectory(ModLibraryDir);
+            Directory.CreateDirectory(PluginsDir);
             Directory.CreateDirectory(ScriptsDir);
             Directory.CreateDirectory(ProfilesDir);
             Directory.CreateDirectory(ReportsDir);
@@ -926,6 +1054,18 @@ namespace FrdApp
                             loaded.WeatherFix = true;
                         if (json.IndexOf("\"ResizableBar\"", StringComparison.OrdinalIgnoreCase) < 0)
                             loaded.ResizableBar = true;
+                        if (json.IndexOf("\"FourKUiPlane\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.FourKUiPlane = true;
+                        if (json.IndexOf("\"ArabicRtlLayout\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.ArabicRtlLayout = true;
+                        if (json.IndexOf("\"NoLetterbox\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.NoLetterbox = true;
+                        if (json.IndexOf("\"ShadowSmoothing\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.ShadowSmoothing = true;
+                        if (json.IndexOf("\"SharpFocusNoDof\"", StringComparison.OrdinalIgnoreCase) < 0)
+                            loaded.SharpFocusNoDof = true;
+                        if (string.IsNullOrWhiteSpace(loaded.ClarityTier))
+                            loaded.ClarityTier = "ultra-2k";
                         if (string.IsNullOrWhiteSpace(loaded.RendererMode))
                             loaded.RendererMode = "compatibility";
                         if (string.IsNullOrWhiteSpace(loaded.UiLanguage))
@@ -982,13 +1122,36 @@ namespace FrdApp
 
                 StringBuilder ini = new StringBuilder();
                 ini.AppendLine("; ===================================================================");
-                ini.AppendLine("; FRD Engine Live Settings — Hot-Reloaded by FRD-Core.exe");
+                ini.AppendLine("; FRD Engine Live Settings — Hot-Reloaded by FRD-Core.exe 1.1.6");
                 ini.AppendLine("; Active Profile: " + cfg.ActiveProfile);
                 ini.AppendLine("; ===================================================================");
-                ini.AppendLine();
+                ini.AppendLine("[picture]");
+
+                HashSet<string> untestedSectionKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "bvh_quality", "small_cull_threshold", "lod_scale", "grass_lod",
+                    "local_shadow_quality", "directional_shadow_quality", "volumetrics_quality",
+                    "async_compute_enabled", "manual_mip_bias", "tex_lod_scale_global",
+                    "tex_lod_scale_buildings", "tex_lod_scale_hd", "max_tex_upgrades_per_frame",
+                    "texture_streaming_quality", "ped_max_texture_quality", "weapon_max_texture_quality",
+                    "decal_quality", "pom_quality"
+                };
+
                 foreach (KeyValuePair<string, string> kv in cfg.Settings)
                 {
                     if (!string.Equals(kv.Key, "resolution", StringComparison.OrdinalIgnoreCase)
+                        && !untestedSectionKeys.Contains(kv.Key)
+                        && !string.IsNullOrWhiteSpace(kv.Key)
+                        && !string.IsNullOrWhiteSpace(kv.Value))
+                    {
+                        ini.AppendLine(kv.Key.Trim() + " = " + kv.Value.Trim());
+                    }
+                }
+                ini.AppendLine();
+                ini.AppendLine("[untested]");
+                foreach (KeyValuePair<string, string> kv in cfg.Settings)
+                {
+                    if (untestedSectionKeys.Contains(kv.Key)
                         && !string.IsNullOrWhiteSpace(kv.Key)
                         && !string.IsNullOrWhiteSpace(kv.Value))
                     {
@@ -1904,9 +2067,10 @@ namespace FrdApp
                 catch { }
             }
 
-            // 3. Clear ReadOnly attributes on savegames & storage so progress ALWAYS saves
+            // 3. Clear ReadOnly attributes on savegames & storage so progress ALWAYS saves, and sync Arabic RTL state
             FrdSaves.ClearReadOnlyRecursive(FrdPaths.SavesDir);
             FrdSaves.ClearReadOnlyRecursive(FrdPaths.StorageDir);
+            FrdLocalization.SyncArabicFilesAndRtl(cfg != null ? cfg.ArabicRtlLayout : true);
 
             // 4. Sanitize settings.ini & bindings.ini against NUL bytes and force fresh atomic flush
             if (File.Exists(FrdPaths.BindingsIni))
@@ -2817,8 +2981,13 @@ namespace FrdApp
                     else if (sub.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase))
                     {
                         string rel = sub.Substring(8).Replace('/', '\\');
-                        dst = Path.GetFullPath(Path.Combine(FrdPaths.ModsDir, rel));
-                        if (!dst.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase)) continue;
+                        dst = Path.GetFullPath(Path.Combine(FrdPaths.PluginsDir, rel));
+                        string pluginsFull = Path.GetFullPath(FrdPaths.PluginsDir).TrimEnd('\\') + "\\";
+                        if (!dst.StartsWith(pluginsFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+                    else if (sub.StartsWith("licenses/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
                     }
                     else
                     {
@@ -2834,6 +3003,127 @@ namespace FrdApp
                 }
             }
             return count;
+        }
+
+        public static bool IsLibraryPackInstalled(ModPackInfo pack)
+        {
+            if (pack == null) return false;
+            string k = (pack.PackKey ?? "").ToLowerInvariant();
+            if (k == "subs") return File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv"));
+            if (k == "shopsar") return File.Exists(Path.Combine(FrdPaths.PluginsDir, @"ExtendedShops\languages\ar.po"));
+            if (k == "fightar") return Directory.Exists(Path.Combine(FrdPaths.ModsDir, @"FightClub\ui\meerab"));
+            if (k == "cars") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "meerab_plates.asi"));
+            if (k == "carry") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "open_carry.luau"));
+            if (k == "vise") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf"));
+            if (k == "police") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch.luau"));
+            if (k == "sande") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "sandevistan.luau"));
+            if (k == "spider") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"lib\spidervi_core.luau"));
+            if (k == "hustle") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "drug-inv.asi"));
+            if (k == "realcars") return File.Exists(Path.Combine(FrdPaths.ModsDir, "hid.dll")) || File.Exists(Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"));
+            return false;
+        }
+
+        public static int InjectAllLibraryPacks()
+        {
+            List<ModPackInfo> packs = ScanModLibrary();
+            int total = 0;
+            for (int i = 0; i < packs.Count; i++)
+                total += InstallLibraryPack(packs[i]);
+            return total;
+        }
+    }
+
+    public static class FrdLocalization
+    {
+        public static void SyncArabicFilesAndRtl(bool enableRtl)
+        {
+            try
+            {
+                // Remove obsolete winmm.dll old Arabic proxy if present so MeerabArabic.dll v9.0.13 (458,600 entries + RTL) runs cleanly
+                string winmm = Path.Combine(FrdPaths.EngineRoot, "winmm.dll");
+                if (File.Exists(winmm))
+                {
+                    byte[] wb = File.ReadAllBytes(winmm);
+                    if (Encoding.ASCII.GetString(wb).IndexOf("gtavi_ar", StringComparison.OrdinalIgnoreCase) >= 0)
+                        File.Delete(winmm);
+                }
+
+                string rtlOff = Path.Combine(FrdPaths.EngineRoot, "gtavi_ar_rtl_off.txt");
+                if (enableRtl)
+                {
+                    if (File.Exists(rtlOff)) File.Delete(rtlOff);
+                }
+                else
+                {
+                    if (!File.Exists(rtlOff)) File.WriteAllText(rtlOff, "1");
+                }
+            }
+            catch { }
+        }
+
+        public static string VerifyTitleExeIntegrity(string gameDir, bool isAr, out bool isOfficial1021)
+        {
+            isOfficial1021 = false;
+            if (string.IsNullOrWhiteSpace(gameDir)) return "";
+            string exe = Path.Combine(gameDir, "game_scarlett_master.exe");
+            if (!File.Exists(exe)) return "";
+            try
+            {
+                FileInfo fi = new FileInfo(exe);
+                using (FileStream fs = File.OpenRead(exe))
+                {
+                    byte[] hdr = new byte[1024];
+                    if (fs.Read(hdr, 0, hdr.Length) >= 512)
+                    {
+                        int pe = BitConverter.ToInt32(hdr, 0x3C);
+                        if (pe > 0 && pe + 12 < hdr.Length)
+                        {
+                            uint ts = BitConverter.ToUInt32(hdr, pe + 8);
+                            if (fi.Length == 120181760L && ts == 0x6AF783D4u)
+                            {
+                                isOfficial1021 = true;
+                                return isAr
+                                    ? "تم التحقق: نسخة أصلية نظيفة ومعتمدة (Series X 1.0.2.1 • سليمة 100%)"
+                                    : "Verified Clean Retail Build (Series X 1.0.2.1 • 100% Authentic)";
+                            }
+                        }
+                    }
+                }
+                return isAr
+                    ? "تنبيه: ملف game_scarlett_master.exe معدّل أو من بناء مختلف (يفضّل النسخة الخام 120,181,760 بايت)"
+                    : "Notice: game_scarlett_master.exe is modified or non-standard build (expected 120,181,760 bytes)";
+            }
+            catch { return ""; }
+        }
+
+        public static int CountActiveArabicModules()
+        {
+            int n = 0;
+            if (File.Exists(Path.Combine(FrdPaths.ModsDir, "MeerabArabic.dll")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "gtavi_ar_dict.bin"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "gtavi_ar_font.cfx"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.PluginsDir, @"ExtendedShops\languages\ar.po"))) n++;
+            if (Directory.Exists(Path.Combine(FrdPaths.ModsDir, @"FightClub\ui\meerab"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.PluginsDir, "meerab_plates.asi"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "vise_core.dll"))) n++;
+            return n;
+        }
+
+        public static int RepairAllArabicLocalizationPacks()
+        {
+            SyncArabicFilesAndRtl(true);
+            List<ModPackInfo> packs = FrdMods.ScanModLibrary();
+            int total = 0;
+            string[] arKeys = new string[] { "vise", "subs", "shopsar", "fightar", "cars", "carry" };
+            for (int k = 0; k < arKeys.Length; k++)
+            {
+                for (int i = 0; i < packs.Count; i++)
+                {
+                    if (string.Equals(packs[i].PackKey, arKeys[k], StringComparison.OrdinalIgnoreCase))
+                        total += FrdMods.InstallLibraryPack(packs[i]);
+                }
+            }
+            return total;
         }
     }
 

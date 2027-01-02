@@ -26,8 +26,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace FrdSetup
 {

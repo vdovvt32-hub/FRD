@@ -175,7 +175,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
     try { manifest = JSON.parse(raw) as SignedManifest; } catch { manifest = null; }
   }
 
-  const version = escapeHtml(manifest?.version ?? "2.2.0");
+  const version = escapeHtml(manifest?.version ?? "2.3.0");
   const publishedDate = manifest?.publishedAt ? escapeHtml(manifest.publishedAt.slice(0, 10)) : "2026-12-26";
   const frdFile = manifest?.files?.find((f) => f.target === "FRD.exe") ?? manifest?.files?.[0];
   const setupMeta = manifest?.installer;
@@ -348,7 +348,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
       <div>
         <div class="ver-line">
           <span class="ver-dot"></span>
-          <span>Release v${version} &middot; True 2K/4K Super-Resolution &middot; Complete 4K Arabic Suite</span>
+          <span>Release v${version} &middot; True 2K/4K Super-Resolution &middot; Complete 4K Arabic Suite &middot; Deep Mod Uninstaller</span>
         </div>
         <h1 data-ar>FRD Engine — إصدار فاي ستي الفائق</h1>
         <h1 data-en>FRD Engine — Ultimate Vice Edition</h1>
@@ -430,7 +430,7 @@ async function handleLandingPage(request: Request, env: WorkerEnv, origin: strin
           <table>
             <tr><td class="k">True Super-Res</td><td class="v">Real 2K/4K backbuffer + Negative Mip-Bias (-0.5/-1) + 2x HD LOD</td></tr>
             <tr><td class="k">Arabic Suite (7x)</td><td class="v">458,600 lines + Radio + Shops + Cars + Weapons + 4K RTL Plane</td></tr>
-            <tr><td class="k">Saves &amp; VISE 1.2</td><td class="v">16 pre-injected SARC saves + VISE 1.2 Luau &amp; ViceHook ASI runtime</td></tr>
+            <tr><td class="k">Saves &amp; Deep Mods</td><td class="v">16 pre-injected SARC saves + VISE 1.2 + Surgical 1-Click Mod Uninstaller</td></tr>
             <tr><td class="k">DX12 Hang Shield</td><td class="v">Unified queue + unbuilt-RT ray guard against 0x887A0006 crashes</td></tr>
             <tr><td class="k">Dual Core 1.1.6</td><td class="v">FRD-Core 1.1.6 + Direct Native D3D12 + DLSS 4 (Preset K/M, 2x–4x)</td></tr>
           </table>

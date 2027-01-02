@@ -2,17 +2,17 @@
 
 <img src="docs/assets/icon.png" alt="FRD Engine" width="92" />
 
-# FRD Engine — Ultimate Vice Edition (`v2.2.0`)
+# FRD Engine — Ultimate Vice Edition (`v2.3.0`)
 
 **بورت ومثبّت رسمي متكامل لنظام ويندوز 64-بت ثنائي اللغة (عربي / إنجليزي) مع تطبيق حي للإعدادات، حفظ واستيراد التقدم والمودات، إغلاق آمن، وقائمة FRD جانبية داخل اللعبة**  
 **Complete Bilingual (Arabic / English) Windows x64 Port & Setup Installer with Live Settings Hot-Reload, Savegame & Mod Manager, Safe Shutdown & Signed Updates**
 
-[![Version](https://img.shields.io/badge/release-v2.2.0-FF2E93?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
-[![Setup](https://img.shields.io/badge/installer-FRD--Setup.exe-0EA5E9?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v2.2.0/FRD-Setup.exe)
+[![Version](https://img.shields.io/badge/release-v2.3.0-FF2E93?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev)
+[![Setup](https://img.shields.io/badge/installer-FRD--Setup.exe-0EA5E9?style=flat-square)](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v2.3.0/FRD-Setup.exe)
 [![Signature](https://img.shields.io/badge/signed-RSA--3072%20%2B%20SHA--256-22C55E?style=flat-square)](#أمن-التحديثات-وحماية-التطبيق)
 [![License](https://img.shields.io/badge/license-GPL--3.0-64748B?style=flat-square)](LICENSE)
 
-[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل المثبّت الكامل FRD-Setup.exe**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v2.2.0/FRD-Setup.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
+[**الموقع الرسمي / Official Site**](https://frd-update-server.orde-eter-ot.workers.dev) · [**تحميل المثبّت الكامل FRD-Setup.exe**](https://frd-update-server.orde-eter-ot.workers.dev/v1/download/v2.3.0/FRD-Setup.exe) · [**بيان التوقيع / Manifest**](https://frd-update-server.orde-eter-ot.workers.dev/v1/manifest.json)
 
 **Copyright © 2026 Forde_Reter ([vdovvt32-hub](https://github.com/vdovvt32-hub))**
 
@@ -32,7 +32,9 @@
 
 ---
 
-## أبرز مزايا الإصدار `v2.2.0` / Key Capabilities
+## أبرز مزايا الإصدار `v2.3.0` / Key Capabilities
+
+- **محرك الإزالة الجذرية الشاملة للمودات (`Surgical Deep Mod Uninstaller & Vanilla Reset`):** فحص وإدارة موحّدة لمودات `.dll` و`.asi` وملفات التحميل الجانبي (`Proxy DLLs` مثل `hid.dll`) وإضافات وسكربتات `VISE 1.2` (`.asi` / `.luau`) ومجلدات المخلفات، مع إزالة جذرية تحذف المجلدات المرافقة بالكامل، وإزالة فردية لأي حزمة من الحزم الـ `11`، وأزرار فورية لـ **إزالة المودات الإضافية مع بقاء التعريب** أو **الوضع الخام `100%` بدون أي مودات** مع نسخ احتياطي تلقائي لملفات التعريب لاستعادتها بأي وقت.
 
 - **محرك الدقة الفائقة الحقيقية (`True 2K/4K Super-Resolution & Mip-Bias Engine`):** يرفع دقة الرندر الفعلي للـ Backbuffer إلى `2560x1440` (`ultra-2k`) أو `3840x2160` (`ultra-4k`) مع `DLSS 4 Ultra Quality`، انحياز خامات سالب (`manual_mip_bias = -0.5 / -1`)، مضاعفة مسافة تحميل خامات `Ultra` على المباني والمركبات (`tex_lod_scale = 2x` و`40` ترقية/إطار)، وإلغاء ضبابية العمق (`depth_of_field = off`) وتعتيم الأطراف.
 - **تعريب شامل لملفات اللعبة بـ 7 طبقات ولوحة خط `4K` (`458,600` نص + `VISE 1.2`):** تعريب كامل للقصة والحوارات بتخطيط `RTL` أصلي، مع دمج مسبق لترجمة الراديو والمحادثات (`ar-SA.tsv`)، المحلات والمتاجر (`ar.po`)، الحلبة القتالية (4 حلبات)، أسماء ولوحات السيارات، عجلة الأسلحة، عداد السرعة `DriveHUD`، ومحرك سكربتات `VISE 1.2` بلوحة واجهة وترجمة `3840x2160` (`LARP_4K_UI_PLANE=1`).

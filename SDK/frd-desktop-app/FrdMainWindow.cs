@@ -22,8 +22,8 @@ using System.Windows.Threading;
 [assembly: AssemblyCompany("Forde_Reter")]
 [assembly: AssemblyProduct("FRD Engine")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Forde_Reter (vdovvt32-hub)")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace FrdApp
 {
@@ -47,7 +47,7 @@ namespace FrdApp
 
     public class FrdMainWindow : Window
     {
-        public const string AppVersion = "2.2.0";
+        public const string AppVersion = "2.3.0";
         private const string OfficialSiteUrl = "https://frd-update-server.orde-eter-ot.workers.dev";
         private const string OfficialRepoUrl = "https://github.com/vdovvt32-hub/FRD";
         private const string IconFont = "Segoe MDL2 Assets";
@@ -111,7 +111,7 @@ namespace FrdApp
 
         // Graphics & Clarity + Arabic Localization
         private ComboBox _cmbClarityTier, _cmbTextureSharpness, _cmbMipBias, _cmbTexLodDist;
-        private CheckBox _chkFourKUiPlane, _chkArabicRtl, _chkNoLetterbox, _chkShadowSmooth, _chkSharpNoDof;
+        private CheckBox _chkFourKUiPlane, _chkArabicRtl, _chkNoLetterbox, _chkSharpNoDof;
         private TextBlock _lblArabicEngineSummary;
         private ComboBox _cmbUpscaler, _cmbUpscalerMode, _cmbSharpening, _cmbSharpener, _cmbDlssPreset, _cmbFrameRate, _cmbFrameGen, _cmbFrameGenerator, _cmbReflex;
         private CheckBox _chkFrameWarp, _chkRayRecon, _chkNeuralRender, _chkVsync;
@@ -1372,21 +1372,23 @@ namespace FrdApp
             ScrollViewer sv = CreateScroll();
             StackPanel sp = new StackPanel();
             sp.Children.Add(CreatePageHeader(
-                T("إدارة الإضافات والمودات (Mods)", "Mods & Plugins Manager"),
-                T("إضافة وتفعيل مودات .dll و .asi وحزم المودات المضغوطة .zip مع دعم تلقائي لـ ViceHook وحماية ملفات المحرك الأساسية.",
-                  "Install, enable, or remove .dll, .asi, and .zip mod packages with automatic ViceHook detection and core runtime protection.")));
+                T("إدارة الإضافات وإزالة المودات الجذرية (Mods & Deep Uninstaller)", "Mods Manager & Deep Uninstaller"),
+                T("إدارة شاملة لمودات .dll و .asi وسكربتات VISE (.luau) مع إزالة جذرية تنظف المجلدات المرافقة والملفات الجانبية بدون أي بقايا.",
+                  "Unified manager for .dll, .asi, root proxies, and VISE .luau scripts with surgical deep-removal of companion folders & logs.")));
 
             Border c = CreateCard();
             StackPanel s = new StackPanel();
-            Grid bar = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            Grid bar = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _chkDisableAllMods = CreateCheck(T("تعطيل كل المودات مؤقتاً", "Disable All Mods Temporarily"), T("تشغيل نظيف لاختبار الاستقرار بدون حذف ملفاتك", "Clean launch for troubleshooting without deleting mods"));
+            _chkDisableAllMods = CreateCheck(
+                T("تعطيل كل المودات مؤقتاً (شاملة VISE و Proxy DLLs)", "Disable All Mods Temporarily (incl. VISE & Proxy DLLs)"),
+                T("تشغيل خام مؤقت لاختبار الاستقرار بدون حذف أي ملفات", "Clean unmodded launch for troubleshooting without deleting files"));
             _chkDisableAllMods.Margin = new Thickness(0);
             bar.Children.Add(_chkDisableAllMods);
 
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            Button btnAdd = CreateButton(T("إضافة مود (.dll / .asi / .zip)", "Add Mod (.dll / .asi / .zip)"), "FrdPrimaryButton", "\uE710");
+            Button btnAdd = CreateButton(T("إضافة مود (.dll / .asi / .luau / .zip)", "Add Mod (.dll / .asi / .luau / .zip)"), "FrdPrimaryButton", "\uE710");
             btnAdd.Click += OnAddModClicked;
             Button btnOpenMods = CreateButton(T("فتح المجلد", "Open Folder"), "FrdSecondaryButton", "\uE838");
             btnOpenMods.Margin = new Thickness(8, 0, 0, 0);
@@ -1405,6 +1407,31 @@ namespace FrdApp
             bar.Children.Add(btns);
             s.Children.Add(bar);
 
+            // ---- Smart Bulk Removal & Orphan Cleanup Bar ----
+            WrapPanel cleanBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+            Button btnRemoveAddons = CreateButton(
+                T("إزالة المودات الإضافية (بقاء التعريب)", "Remove Add-ons (Keep Arabic)"),
+                "FrdSecondaryButton", "\uE74D");
+            btnRemoveAddons.Margin = new Thickness(0, 0, 8, 8);
+            btnRemoveAddons.Click += OnRemoveAddonModsKeepArabicClicked;
+
+            Button btnCleanOrphans = CreateButton(
+                T("تنظيف مخلفات وسجلات المودات", "Clean Orphan Folders & Logs"),
+                "FrdSecondaryButton", "\uEA99");
+            btnCleanOrphans.Margin = new Thickness(0, 0, 8, 8);
+            btnCleanOrphans.Click += OnCleanModOrphansClicked;
+
+            Button btnPureVanilla = CreateButton(
+                T("إزالة كل المودات نهائياً (وضع خام 100%)", "Remove ALL Mods (100% Pure Vanilla)"),
+                "FrdDangerButton", "\uE74D");
+            btnPureVanilla.Margin = new Thickness(0, 0, 0, 8);
+            btnPureVanilla.Click += OnRemoveAllModsVanillaClicked;
+
+            cleanBar.Children.Add(btnRemoveAddons);
+            cleanBar.Children.Add(btnCleanOrphans);
+            cleanBar.Children.Add(btnPureVanilla);
+            s.Children.Add(cleanBar);
+
             _modsListPanel = new StackPanel();
             s.Children.Add(_modsListPanel);
             c.Child = s;
@@ -1416,15 +1443,16 @@ namespace FrdApp
             libHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             libHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             libHdr.Children.Add(CreateSectionTitle("\uE8F1",
-                T("مكتبة المودات والتعريب المدمجة (VISE 1.2 + حقن ذكي)", "Built-in Arabic & VISE 1.2 Mod Library (One-Click Inject)"),
-                T("جميع ملفات التعريب الأساسية ومكتبة VISE 1.2 مفعّلة، ويمكنك حقن جميع المودات دفعة واحدة أو اختيار ما تريد.",
-                  "Core Arabic files & VISE 1.2 Luau runtime are pre-integrated — inject individual mods or all 11 packs in one click.")));
+                T("مكتبة المودات والتعريب المدمجة (حقن ذكي أو إزالة فورية لكل حزمة)", "Built-in Arabic & VISE 1.2 Mod Library (One-Click Inject or Uninstall)"),
+                T("تحكّم كامل بكل حزمة على حدة: حقن بضغطة واحدة أو إزالة جذرية تنظف جميع ملفات الحزمة ومجلداتها فوراً.",
+                  "Full per-pack control: inject in one click or cleanly uninstall every file and folder belonging to any pack.")));
             Button btnInjAll = CreateButton(T("حقن كل الحزم (11)", "Inject All (11)"), "FrdPrimaryButton", "\uE896");
             btnInjAll.Height = 38;
             btnInjAll.VerticalAlignment = VerticalAlignment.Top;
             btnInjAll.Margin = new Thickness(10, 0, 0, 12);
             btnInjAll.Click += delegate
             {
+                if (GuardEngineStoppedForModChange()) return;
                 try
                 {
                     int totalFiles = FrdMods.InjectAllLibraryPacks();
@@ -2070,6 +2098,8 @@ namespace FrdApp
             _cfg.SkipIntro = _chkSkipIntro.IsChecked == true;
             _cfg.AutoMinimize = _chkAutoMin.IsChecked == true;
             _cfg.DisableMods = _chkDisableAllMods.IsChecked == true;
+            if (!FrdMods.IsEngineRunning())
+                FrdMods.SyncGlobalModsState(_cfg.DisableMods);
             _cfg.PerfOverlay = _chkPerfOverlay.IsChecked == true;
             _cfg.FramePacing = _chkFramePacing.IsChecked == true;
             _cfg.RainFix = _chkRainFix.IsChecked == true;
@@ -2800,11 +2830,84 @@ namespace FrdApp
             }
         }
 
+        private bool GuardEngineStoppedForModChange()
+        {
+            if ((_activeProcess != null && !_activeProcess.HasExited) || FrdMods.IsEngineRunning())
+            {
+                MessageBox.Show(this,
+                    T("أغلق اللعبة بأمان أولاً قبل حذف أو تعطيل المودات حتى لا تمنع ويندوز إزالة ملفات الـ DLL المحمّلة.",
+                      "Please close the game safely first before removing or toggling mods so Windows releases loaded DLL handles."),
+                    "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return true;
+            }
+            return false;
+        }
+
+        private void UpdateArabicSummaryBanner()
+        {
+            if (_lblArabicEngineSummary == null) return;
+            int arModsActive = FrdLocalization.CountActiveArabicModules();
+            _lblArabicEngineSummary.Foreground = arModsActive > 0 ? OkGreen : TextMuted;
+            _lblArabicEngineSummary.Text = arModsActive > 0
+                ? T("✔ منظومة التعريب الفعلي نشطة (" + arModsActive + "/7 وحدات): 458,600 نص قصة وحوارات + الراديو + المحلات + الحلبة + السيارات + الأسلحة + VISE RTL",
+                    "✔ File Localization Active (" + arModsActive + "/7 layers): 458,600 dialogue entries + Radio + Shops + Arena + Cars + Weapons + VISE RTL")
+                : T("وضع خام بدون تعريب نشط (0/7 وحدات) — اضغط «تحديث وتفعيل كل ملفات التعريب» لاستعادتها في أي وقت.",
+                    "Pure Vanilla Mode (0/7 Arabic layers active) — click 'Repair & Activate All Arabic Packs' anytime to restore.");
+        }
+
+        private static string FormatModSize(long bytes)
+        {
+            if (bytes >= 1048576L)
+                return Math.Round(bytes / 1048576.0, 2) + " MB";
+            return Math.Max(1L, bytes / 1024L) + " KB";
+        }
+
+        private void OnRemoveAddonModsKeepArabicClicked(object sender, RoutedEventArgs e)
+        {
+            if (GuardEngineStoppedForModChange()) return;
+            if (MessageBox.Show(this,
+                T("هل تريد إزالة جميع المودات الإضافية (قوائم الغش، الشرطة، السيارات الحقيقية، سبايدر، سانديفستان، عداد السرعة، والمخلفات) مع الإبقاء الكامل على تعريب اللعبة والتخزينات؟",
+                  "Remove all add-on gameplay, car, trainer, and HUD mods + leftover folders while keeping core Arabic localization and your savegames intact?"),
+                "FRD Engine", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            int removed = FrdMods.RemoveBulkMods(true);
+            RefreshModsList();
+            SetStatus(T("✔ تمت إزالة المودات الإضافية ومخلفاتها (" + removed + " ملف) مع الحفاظ الكامل على تعريب اللعبة!",
+                        "✔ Removed all add-on mods & leftovers (" + removed + " files) while preserving Arabic localization!"));
+        }
+
+        private void OnCleanModOrphansClicked(object sender, RoutedEventArgs e)
+        {
+            if (GuardEngineStoppedForModChange()) return;
+            int cleaned = FrdMods.CleanOrphanModFiles();
+            RefreshModsList();
+            SetStatus(cleaned > 0
+                ? T("✔ تم تنظيف " + cleaned + " من مجلدات وسجلات مخلفات المودات بنجاح.", "✔ Cleaned " + cleaned + " orphan mod leftover files & logs.")
+                : T("✔ مجلدات المودات نظيفة تماماً ولا توجد أي مخلفات أو سجلات زائدة.", "✔ Mod directories are completely clean — no orphan files found."));
+        }
+
+        private void OnRemoveAllModsVanillaClicked(object sender, RoutedEventArgs e)
+        {
+            if (GuardEngineStoppedForModChange()) return;
+            if (MessageBox.Show(this,
+                T("سيتم إزالة كافة المودات والإضافات وسكربتات VISE وملفات التحميل الجانبي بالكامل لتشغيل اللعبة بالوضع الخام الأصلي 100%.\n\n(ملاحظة: تخزينات التقدم وحزم المكتبة محفوظة بأمان ويمكنك إعادة حقن التعريب أو أي مود بضغطة زر لاحقاً).\nهل تريد المتابعة؟",
+                  "This will completely remove ALL mods, VISE plugins/scripts, and sideloaded proxy DLLs for a 100% Pure Vanilla game.\n\n(Your savegames and Mod Library backups remain safe so you can re-inject Arabic or mods anytime).\nProceed?"),
+                "FRD Engine", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            int removed = FrdMods.RemoveBulkMods(false);
+            RefreshModsList();
+            SetStatus(T("✔ تمت إزالة كافة المودات بالكامل (" + removed + " ملف) — البورت الآن في الوضع الخام 100%!",
+                        "✔ Completely removed all mods (" + removed + " files) — Engine is now 100% Pure Vanilla!"));
+        }
+
         private void OnAddModClicked(object sender, RoutedEventArgs e)
         {
+            if (GuardEngineStoppedForModChange()) return;
             System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog();
-            dlg.Title = T("اختر مود (.dll أو .asi أو حزمة .zip)", "Select Mod (.dll, .asi, or .zip package)");
-            dlg.Filter = "Mods & Archives (*.dll;*.asi;*.zip)|*.dll;*.asi;*.zip";
+            dlg.Title = T("اختر مود (.dll أو .asi أو .luau أو حزمة .zip)", "Select Mod (.dll, .asi, .luau, or .zip package)");
+            dlg.Filter = "Mods, Scripts & Archives (*.dll;*.asi;*.luau;*.zip)|*.dll;*.asi;*.luau;*.zip";
             dlg.Multiselect = true;
             if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
 
@@ -2814,7 +2917,7 @@ namespace FrdApp
                 foreach (string f in dlg.FileNames)
                     total += FrdMods.InstallModPackage(f);
                 RefreshModsList();
-                SetStatus(T("✔ تم تثبيت " + total + " مود في Engine\\mods بنجاح.", "✔ Installed " + total + " mod plugin(s) into Engine\\mods."));
+                SetStatus(T("✔ تم تثبيت " + total + " مود بنجاح.", "✔ Installed " + total + " mod plugin(s) successfully."));
             }
             catch (Exception ex)
             {
@@ -2825,6 +2928,7 @@ namespace FrdApp
 
         private void RefreshModsList()
         {
+            UpdateArabicSummaryBanner();
             if (_modsListPanel == null) return;
             _modsListPanel.Children.Clear();
             RefreshModLibraryPanel();
@@ -2833,47 +2937,73 @@ namespace FrdApp
             if (items.Count == 0)
             {
                 _modsListPanel.Children.Add(CreateEmptyState("\uEA86",
-                    T("لا توجد مودات مثبتة حالياً", "No Mods Installed"),
-                    T("اضغط «إضافة مود (.dll / .asi / .zip)» لتثبيت الإضافات أو ViceHook.", "Click 'Add Mod (.dll / .asi / .zip)' to install plugins or ViceHook.")));
+                    T("لا توجد أي مودات نشطة — البورت بالوضع الخام النظيف 100%", "No Active Mods — 100% Clean Vanilla Mode"),
+                    T("اضغط «إضافة مود» أو احقن أي حزمة تعريب أو مود من المكتبة بالأسفل بضغطة واحدة.", "Click 'Add Mod' or inject any Arabic/gameplay pack from the library below in one click.")));
                 return;
             }
 
             foreach (ModItemInfo item in items)
             {
                 ModItemInfo captured = item;
+                bool isOrphan = captured.SourceCategory == "Orphan";
                 Border row = CreateRow();
                 Grid g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.Children.Add(CreateIconBadge("\uEA86", captured.Enabled ? AccentCyan : TextDim));
+                SolidColorBrush badgeColor = isOrphan ? VicePink : (captured.Enabled ? AccentCyan : TextDim);
+                g.Children.Add(CreateIconBadge(isOrphan ? "\uEA99" : "\uEA86", badgeColor));
 
                 StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
-                info.Children.Add(new TextBlock { Text = captured.DisplayName, FontWeight = FontWeights.SemiBold, Foreground = captured.Enabled ? TextPrimary : TextMuted, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
-                int kb = (int)Math.Max(1L, captured.SizeBytes / 1024L);
+                string titleLabel = captured.DisplayName + (captured.IsArabicCore ? T("  [تعريب أساسي]", "  [Arabic Core]") : "");
+                info.Children.Add(new TextBlock { Text = titleLabel, FontWeight = FontWeights.SemiBold, Foreground = captured.Enabled ? TextPrimary : (isOrphan ? VicePink : TextMuted), FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Left });
+
                 string hookNote = captured.ViaViceHook ? " • ViceHook ASI" : (" • " + captured.Kind);
-                string stateText = (captured.Enabled ? T("مفعّل", "Enabled") : T("معطّل", "Disabled")) + hookNote + " • " + kb + " KB";
-                info.Children.Add(new TextBlock { Text = stateText, FontSize = 11.5, Foreground = captured.Enabled ? OkGreen : TextDim });
+                string compNote = captured.CompanionCount > 0
+                    ? T(" • شاملة " + captured.CompanionCount + " ملف مرافق", " • incl. " + captured.CompanionCount + " companion files")
+                    : "";
+                string statusWord = isOrphan
+                    ? T("مجلد مخلفات متبقّي (بدون ملف تشغيل)", "Leftover Orphan Mod Folder")
+                    : (captured.Enabled ? T("مفعّل", "Enabled") : T("معطّل", "Disabled"));
+                string stateText = statusWord + hookNote + compNote + " • " + FormatModSize(captured.SizeBytes);
+                info.Children.Add(new TextBlock { Text = stateText, FontSize = 11.5, Foreground = isOrphan ? VicePink : (captured.Enabled ? OkGreen : TextDim) });
                 Grid.SetColumn(info, 1);
                 g.Children.Add(info);
 
                 StackPanel act = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                Button toggle = CreateButton(captured.Enabled ? T("تعطيل", "Disable") : T("تفعيل", "Enable"), captured.Enabled ? "FrdSecondaryButton" : "FrdPrimaryButton", null);
-                toggle.Click += delegate
+                if (!isOrphan)
                 {
-                    FrdMods.ToggleMod(captured);
-                    RefreshModsList();
-                    SetStatus(T("تم تحديث حالة المود: ", "Updated mod state: ") + captured.DisplayName);
-                };
-                Button del = CreateButton(T("حذف", "Remove"), "FrdSecondaryButton", "\uE74D");
-                del.Margin = new Thickness(8, 0, 0, 0);
+                    Button toggle = CreateButton(captured.Enabled ? T("تعطيل", "Disable") : T("تفعيل", "Enable"), captured.Enabled ? "FrdSecondaryButton" : "FrdPrimaryButton", null);
+                    toggle.Click += delegate
+                    {
+                        if (GuardEngineStoppedForModChange()) return;
+                        FrdMods.ToggleMod(captured);
+                        RefreshModsList();
+                        SetStatus(T("تم تحديث حالة المود: ", "Updated mod state: ") + captured.DisplayName);
+                    };
+                    act.Children.Add(toggle);
+                }
+
+                Button del = CreateButton(T("إزالة جذرية", "Deep Remove"), "FrdDangerButton", "\uE74D");
+                del.Margin = new Thickness(isOrphan ? 0 : 8, 0, 0, 0);
                 del.Click += delegate
                 {
-                    FrdMods.DeleteMod(captured);
+                    if (GuardEngineStoppedForModChange()) return;
+                    if (captured.CompanionCount > 5 || captured.IsArabicCore)
+                    {
+                        string warnMsg = captured.IsArabicCore
+                            ? T("هذا الملف جزء من منظومة التعريب («" + captured.DisplayName + "»).\nهل تريد إزالته مع ملفاته المرافقة؟ (يمكنك استعادته لاحقاً من زر إصلاح التعريب).",
+                                "'" + captured.DisplayName + "' is part of the Arabic localization suite.\nRemove it and its companion files? (Can be restored anytime via Repair Arabic).")
+                            : T("سيتم حذف «" + captured.DisplayName + "» إزالة جذرية مع كافة ملفاته ومجلده المرافق (" + (captured.CompanionCount + captured.TogglePaths.Count) + " ملف • " + FormatModSize(captured.SizeBytes) + ").\nهل تريد المتابعة؟",
+                                "Deep-remove '" + captured.DisplayName + "' along with all companion files & folders (" + (captured.CompanionCount + captured.TogglePaths.Count) + " files • " + FormatModSize(captured.SizeBytes) + ")?");
+                        if (MessageBox.Show(this, warnMsg, "FRD Engine", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                            return;
+                    }
+                    int removedCount = FrdMods.DeleteMod(captured);
                     RefreshModsList();
-                    SetStatus(T("تم حذف المود: ", "Removed mod: ") + captured.DisplayName);
+                    SetStatus(T("✔ تمت الإزالة الجذرية لمود «" + captured.DisplayName + "» وحذف " + removedCount + " ملف بنجاح!",
+                                "✔ Deep-removed '" + captured.DisplayName + "' (" + removedCount + " files deleted)!"));
                 };
-                act.Children.Add(toggle);
                 act.Children.Add(del);
                 Grid.SetColumn(act, 2);
                 g.Children.Add(act);
@@ -2891,7 +3021,7 @@ namespace FrdApp
             {
                 _modLibPanel.Children.Add(new TextBlock
                 {
-                    Text = T("ضع أي حزم مودات (.zip) في Engine\\mod-library لتظهر هنا جاهزة للحقن بضغطة واحدة.", "Place mod packs (.zip) in Engine\\mod-library for one-click injection."),
+                    Text = T("ضع أي حزم مودات (.zip) في Engine\\mod-library لتظهر هنا جاهزة للحقن أو الإزالة بضغطة واحدة.", "Place mod packs (.zip) in Engine\\mod-library for one-click injection or removal."),
                     FontSize = 12.5,
                     Foreground = TextMuted
                 });
@@ -2900,25 +3030,26 @@ namespace FrdApp
             foreach (ModPackInfo pack in packs)
             {
                 ModPackInfo cap = pack;
+                bool isInst = FrdMods.IsLibraryPackInstalled(cap);
                 Border row = CreateRow();
                 Grid g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.Children.Add(CreateIconBadge("\uE8F1", VicePink));
+                g.Children.Add(CreateIconBadge("\uE8F1", isInst ? OkGreen : VicePink));
 
                 StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
                 info.Children.Add(new TextBlock { Text = IsAr ? cap.TitleAr : cap.TitleEn, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary });
-                double mb = Math.Round(cap.SizeBytes / 1048576.0, 2);
-                string sizeStr = mb >= 1.0 ? (mb + " MB") : (Math.Max(1L, cap.SizeBytes / 1024L) + " KB");
-                info.Children.Add(new TextBlock { Text = (IsAr ? cap.DescAr : cap.DescEn) + " • " + sizeStr, FontSize = 11.5, Foreground = TextMuted });
+                string statusChip = isInst ? T("مفعّل في البورت • ", "Installed • ") : T("غير مثبت • ", "Not Installed • ");
+                info.Children.Add(new TextBlock { Text = statusChip + (IsAr ? cap.DescAr : cap.DescEn) + " • " + FormatModSize(cap.SizeBytes), FontSize = 11.5, Foreground = isInst ? OkGreen : TextMuted });
                 Grid.SetColumn(info, 1);
                 g.Children.Add(info);
 
-                bool isInst = FrdMods.IsLibraryPackInstalled(cap);
-                Button btnInj = CreateButton(isInst ? T("مفعّل • إعادة حقن", "Active • Re-Inject") : T("حقن وتثبيت", "Inject Mod"), isInst ? "FrdSecondaryButton" : "FrdPrimaryButton", isInst ? "\uE73E" : "\uE896");
+                StackPanel act = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                Button btnInj = CreateButton(isInst ? T("إعادة حقن", "Re-Inject") : T("حقن وتثبيت", "Inject Mod"), isInst ? "FrdSecondaryButton" : "FrdPrimaryButton", isInst ? "\uE72C" : "\uE896");
                 btnInj.Click += delegate
                 {
+                    if (GuardEngineStoppedForModChange()) return;
                     try
                     {
                         int n = FrdMods.InstallLibraryPack(cap);
@@ -2930,8 +3061,25 @@ namespace FrdApp
                         MessageBox.Show(this, ex.Message, "FRD Engine", MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                 };
-                Grid.SetColumn(btnInj, 2);
-                g.Children.Add(btnInj);
+                act.Children.Add(btnInj);
+
+                if (isInst)
+                {
+                    Button btnUninst = CreateButton(T("إزالة المود", "Uninstall"), "FrdDangerButton", "\uE74D");
+                    btnUninst.Margin = new Thickness(8, 0, 0, 0);
+                    btnUninst.Click += delegate
+                    {
+                        if (GuardEngineStoppedForModChange()) return;
+                        int removed = FrdMods.UninstallLibraryPack(cap);
+                        RefreshModsList();
+                        SetStatus(T("✔ تمت إزالة مود «" + cap.TitleAr + "» وجميع ملفاته (" + removed + " ملف) من البورت بنجاح!",
+                                    "✔ Uninstalled '" + cap.TitleEn + "' (" + removed + " files removed) cleanly!"));
+                    };
+                    act.Children.Add(btnUninst);
+                }
+
+                Grid.SetColumn(act, 2);
+                g.Children.Add(act);
                 row.Child = g;
                 _modLibPanel.Children.Add(row);
             }

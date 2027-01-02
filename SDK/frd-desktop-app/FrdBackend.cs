@@ -911,10 +911,13 @@ namespace FrdApp
         public static readonly string ModsDir = Path.Combine(EngineRoot, "mods");
         public static readonly string DisabledModsDir = Path.Combine(ModsDir, "disabled");
         public static readonly string ModLibraryDir = Path.Combine(EngineRoot, "mod-library");
+        public static readonly string CoreModBackupDir = Path.Combine(ModLibraryDir, ".core-backup");
         public static readonly string PluginsDir = Path.Combine(EngineRoot, "plugins");
+        public static readonly string DisabledPluginsDir = Path.Combine(PluginsDir, "disabled");
         public static readonly string ProfilesJsonDir = Path.Combine(EngineRoot, "profiles");
         public static readonly string NativeDir = Path.Combine(EngineRoot, "native");
         public static readonly string ScriptsDir = Path.Combine(EngineRoot, "scripts");
+        public static readonly string DisabledScriptsDir = Path.Combine(ScriptsDir, "disabled");
         public static readonly string StarterSavesZip = Path.Combine(EngineRoot, @"starter-saves\starter-saves.zip");
         public static readonly string ProfilesDir = Path.Combine(AppRoot, "Profiles");
         public static readonly string ReportsDir = Path.Combine(AppRoot, "Reports");
@@ -933,8 +936,11 @@ namespace FrdApp
             Directory.CreateDirectory(ModsDir);
             Directory.CreateDirectory(DisabledModsDir);
             Directory.CreateDirectory(ModLibraryDir);
+            Directory.CreateDirectory(CoreModBackupDir);
             Directory.CreateDirectory(PluginsDir);
+            Directory.CreateDirectory(DisabledPluginsDir);
             Directory.CreateDirectory(ScriptsDir);
+            Directory.CreateDirectory(DisabledScriptsDir);
             Directory.CreateDirectory(ProfilesDir);
             Directory.CreateDirectory(ReportsDir);
         }
@@ -2067,10 +2073,11 @@ namespace FrdApp
                 catch { }
             }
 
-            // 3. Clear ReadOnly attributes on savegames & storage so progress ALWAYS saves, and sync Arabic RTL state
+            // 3. Clear ReadOnly attributes on savegames & storage so progress ALWAYS saves, sync Arabic RTL & global mod disable state
             FrdSaves.ClearReadOnlyRecursive(FrdPaths.SavesDir);
             FrdSaves.ClearReadOnlyRecursive(FrdPaths.StorageDir);
             FrdLocalization.SyncArabicFilesAndRtl(cfg != null ? cfg.ArabicRtlLayout : true);
+            FrdMods.SyncGlobalModsState(cfg != null && cfg.DisableMods);
 
             // 4. Sanitize settings.ini & bindings.ini against NUL bytes and force fresh atomic flush
             if (File.Exists(FrdPaths.BindingsIni))
@@ -2691,9 +2698,20 @@ namespace FrdApp
         public string DisplayName;
         public string FullPath;
         public string Kind;
+        public string SourceCategory;
         public bool Enabled;
         public bool ViaViceHook;
+        public bool IsArabicCore;
         public long SizeBytes;
+        public int CompanionCount;
+        public List<string> TogglePaths;
+        public List<string> CompanionPaths;
+
+        public ModItemInfo()
+        {
+            TogglePaths = new List<string>();
+            CompanionPaths = new List<string>();
+        }
     }
 
     public static class FrdMods
@@ -2709,6 +2727,18 @@ namespace FrdApp
             "mfgunlocker.dll", "kernel32.dll", "ntdll.dll", "user32.dll"
         };
 
+        private static readonly HashSet<string> CoreViseRuntimePlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vise-luau.asi", "vise-vfs.asi", "vise-textures.asi"
+        };
+
+        private static readonly HashSet<string> ArabicCoreNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "meerabarabic.dll", "meerabnative-room.dll", "vicehook.dll",
+            "meerab_plates.asi", "meerab_room.asi", "meerab_log.asi",
+            "radio_subtitles.asi", "radio_subtitles.luau", "meerab_cars.luau"
+        };
+
         public static bool IsBlockedRuntimeBinary(string fileName)
         {
             string lower = (fileName ?? "").Trim().ToLowerInvariant();
@@ -2722,84 +2752,640 @@ namespace FrdApp
             return false;
         }
 
+        public static bool IsCoreVisePlugin(string fileName)
+        {
+            return CoreViseRuntimePlugins.Contains((fileName ?? "").Trim());
+        }
+
+        public static bool IsArabicCoreBinary(string fileName)
+        {
+            return ArabicCoreNames.Contains((fileName ?? "").Trim());
+        }
+
+        private static bool IsProtectedViseScriptLib(string fileName)
+        {
+            string fn = (fileName ?? "").Trim().ToLowerInvariant();
+            if (fn.StartsWith("ui_kit")) return true;
+            if (fn == "body_prop.luau" || fn == "game_ui.luau" || fn == "game_ui_native.luau"
+                || fn == "list_menu_helpers.luau" || fn == "meerab_ar.luau" || fn == "meerab_ar_forms.luau"
+                || fn == "menu_bridge.luau" || fn == "prompt_helpers.luau" || fn == "spawn_hooks.luau")
+                return true;
+            return false;
+        }
+
+        public static bool IsEngineRunning()
+        {
+            try
+            {
+                Process[] p1 = Process.GetProcessesByName("FRD-Core");
+                if (p1 != null && p1.Length > 0) return true;
+                Process[] p2 = Process.GetProcessesByName("vodka-native");
+                if (p2 != null && p2.Length > 0) return true;
+            }
+            catch { }
+            return false;
+        }
+
         public static bool HasHeavyAssetMods()
         {
             try
             {
-                if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"))) return true;
-                if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "winmm.dll"))) return true;
+                if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "hid.dll"))) return true;
+                if (File.Exists(Path.Combine(FrdPaths.ModsDir, "hid.dll"))) return true;
                 if (File.Exists(Path.Combine(FrdPaths.ModsDir, "Kerosene.asi"))) return true;
             }
             catch { }
             return false;
         }
 
+        private static void SafeDeleteFile(string path, ref int deletedCount)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            try
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+                deletedCount++;
+            }
+            catch { }
+        }
+
+        private static void SafeDeleteDir(string dir, ref int deletedCount)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            try
+            {
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { File.SetAttributes(f, FileAttributes.Normal); deletedCount++; } catch { }
+                }
+                Directory.Delete(dir, true);
+            }
+            catch { }
+        }
+
+        private static void PruneEmptyDirectories(string rootDir)
+        {
+            if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir)) return;
+            try
+            {
+                foreach (string sub in Directory.GetDirectories(rootDir))
+                {
+                    string name = Path.GetFileName(sub);
+                    if (string.Equals(name, "disabled", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, ".core-backup", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    PruneEmptyDirectories(sub);
+                    if (Directory.GetFiles(sub).Length == 0 && Directory.GetDirectories(sub).Length == 0)
+                    {
+                        try { Directory.Delete(sub, false); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void MeasureTarget(string path, ref long totalBytes, ref int fileCount)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                if (File.Exists(path))
+                {
+                    totalBytes += new FileInfo(path).Length;
+                    fileCount++;
+                }
+                else if (Directory.Exists(path))
+                {
+                    foreach (string f in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+                    {
+                        try { totalBytes += new FileInfo(f).Length; fileCount++; } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void AddIfExists(List<string> list, HashSet<string> seen, string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            string full;
+            try { full = Path.GetFullPath(path); } catch { return; }
+            if ((File.Exists(full) || Directory.Exists(full)) && seen.Add(full))
+                list.Add(full);
+        }
+
+        public static void BackupCoreArabicAndViseIfPresent()
+        {
+            FrdPaths.EnsureDirectories();
+            try
+            {
+                CopyToBackupIfFound(Path.Combine(FrdPaths.EngineRoot, "xinput1_4.dll"), "xinput1_4.dll");
+                CopyToBackupIfFound(Path.Combine(FrdPaths.PluginsDir, "vise-luau.asi"), "vise-luau.asi");
+                CopyToBackupIfFound(Path.Combine(FrdPaths.PluginsDir, "vise-vfs.asi"), "vise-vfs.asi");
+                CopyToBackupIfFound(Path.Combine(FrdPaths.DisabledPluginsDir, "vise-luau.asi"), "vise-luau.asi");
+                CopyToBackupIfFound(Path.Combine(FrdPaths.DisabledPluginsDir, "vise-vfs.asi"), "vise-vfs.asi");
+
+                string[] coreMods = new string[] { "MeerabArabic.dll", "MeerabNative-room.dll", "ViceHook.dll", "ViceHook.ini" };
+                for (int i = 0; i < coreMods.Length; i++)
+                {
+                    CopyToBackupIfFound(Path.Combine(FrdPaths.ModsDir, coreMods[i]), coreMods[i]);
+                    CopyToBackupIfFound(Path.Combine(FrdPaths.DisabledModsDir, coreMods[i]), coreMods[i]);
+                }
+
+                string libDir = Path.Combine(FrdPaths.ScriptsDir, "lib");
+                if (Directory.Exists(libDir))
+                {
+                    string bkLib = Path.Combine(FrdPaths.CoreModBackupDir, "lib");
+                    Directory.CreateDirectory(bkLib);
+                    foreach (string f in Directory.GetFiles(libDir))
+                    {
+                        string fn = Path.GetFileName(f);
+                        if (IsProtectedViseScriptLib(fn))
+                        {
+                            string dst = Path.Combine(bkLib, fn);
+                            if (!File.Exists(dst)) File.Copy(f, dst, true);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void CopyToBackupIfFound(string src, string backupName)
+        {
+            try
+            {
+                if (!File.Exists(src)) return;
+                string dst = Path.Combine(FrdPaths.CoreModBackupDir, backupName);
+                File.Copy(src, dst, true);
+                File.SetAttributes(dst, FileAttributes.Normal);
+            }
+            catch { }
+        }
+
+        public static void EnsureViseRuntimeActive()
+        {
+            FrdPaths.EnsureDirectories();
+            try
+            {
+                // Clean accidental duplicate xinput1_4.dll or vise/ inside Engine\mods
+                int dummy = 0;
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "xinput1_4.dll"), ref dummy);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "vise"), ref dummy);
+
+                string rootXinput = Path.Combine(FrdPaths.EngineRoot, "xinput1_4.dll");
+                string pausedXinput = Path.Combine(FrdPaths.CoreModBackupDir, "paused_xinput1_4.dll");
+                string bkXinput = Path.Combine(FrdPaths.CoreModBackupDir, "xinput1_4.dll");
+                if (!File.Exists(rootXinput))
+                {
+                    if (File.Exists(pausedXinput)) File.Copy(pausedXinput, rootXinput, true);
+                    else if (File.Exists(bkXinput)) File.Copy(bkXinput, rootXinput, true);
+                }
+                if (File.Exists(pausedXinput)) { try { File.Delete(pausedXinput); } catch { } }
+
+                string[] corePlugs = new string[] { "vise-luau.asi", "vise-vfs.asi" };
+                for (int i = 0; i < corePlugs.Length; i++)
+                {
+                    string act = Path.Combine(FrdPaths.PluginsDir, corePlugs[i]);
+                    string dis = Path.Combine(FrdPaths.DisabledPluginsDir, corePlugs[i]);
+                    string bk = Path.Combine(FrdPaths.CoreModBackupDir, corePlugs[i]);
+                    if (!File.Exists(act))
+                    {
+                        if (File.Exists(dis)) File.Move(dis, act);
+                        else if (File.Exists(bk)) File.Copy(bk, act, true);
+                    }
+                }
+
+                string bkLib = Path.Combine(FrdPaths.CoreModBackupDir, "lib");
+                if (Directory.Exists(bkLib))
+                {
+                    string dstLib = Path.Combine(FrdPaths.ScriptsDir, "lib");
+                    Directory.CreateDirectory(dstLib);
+                    foreach (string f in Directory.GetFiles(bkLib))
+                    {
+                        string dst = Path.Combine(dstLib, Path.GetFileName(f));
+                        if (!File.Exists(dst)) File.Copy(f, dst, true);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static void SyncGlobalModsState(bool disableAllMods)
+        {
+            FrdPaths.EnsureDirectories();
+            try
+            {
+                string rootXinput = Path.Combine(FrdPaths.EngineRoot, "xinput1_4.dll");
+                string pausedXinput = Path.Combine(FrdPaths.CoreModBackupDir, "paused_xinput1_4.dll");
+                string rootHid = Path.Combine(FrdPaths.EngineRoot, "hid.dll");
+                string pausedHid = Path.Combine(FrdPaths.CoreModBackupDir, "paused_hid.dll");
+
+                if (disableAllMods)
+                {
+                    if (File.Exists(rootXinput))
+                    {
+                        CopyToBackupIfFound(rootXinput, "xinput1_4.dll");
+                        if (File.Exists(pausedXinput)) File.Delete(pausedXinput);
+                        File.Move(rootXinput, pausedXinput);
+                    }
+                    if (File.Exists(rootHid))
+                    {
+                        if (File.Exists(pausedHid)) File.Delete(pausedHid);
+                        File.Move(rootHid, pausedHid);
+                    }
+                }
+                else
+                {
+                    if (!File.Exists(rootXinput) && File.Exists(pausedXinput))
+                        File.Move(pausedXinput, rootXinput);
+                    if (!File.Exists(rootHid) && File.Exists(pausedHid))
+                        File.Move(pausedHid, rootHid);
+                }
+            }
+            catch { }
+        }
+
+        private static void PopulateCompanions(ModItemInfo item, HashSet<string> claimedModFolders)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < item.TogglePaths.Count; i++)
+                seen.Add(Path.GetFullPath(item.TogglePaths[i]));
+
+            string lower = (item.DisplayName ?? "").ToLowerInvariant();
+            string stem = Path.GetFileNameWithoutExtension(item.DisplayName ?? "");
+
+            if (lower == "hid.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "hid.dll"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.DisabledModsDir, "hid.dll"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.CoreModBackupDir, "paused_hid.dll"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "CHANGES.txt"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "LICENSE.txt"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "Meerab"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"));
+                claimedModFolders.Add("Meerab");
+            }
+            else if (lower == "meerabfightclub.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "FightClub"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "MeerabFightClub.log"));
+                claimedModFolders.Add("FightClub");
+            }
+            else if (lower == "drivehud.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "drivehud"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "drivehud-meerab.ini"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "DriveHUD.log"));
+                claimedModFolders.Add("drivehud");
+            }
+            else if (lower == "vicehook.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "ViceHook.ini"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "ViceHook.log"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "ViceHookLoader.log"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "ViceConsole.log"));
+            }
+            else if (lower == "meerabarabic.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.EngineRoot, "gtavi_ar.log"));
+            }
+            else if (lower == "meerabnative-room.dll")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "MeerabNative-room.log"));
+            }
+            else if (lower == "radio_subtitles.asi" || lower == "radio_subtitles.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.PluginsDir, "radio_subtitles.ini"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.PluginsDir, "radio_subtitles_asi.log"));
+                if (lower == "radio_subtitles.asi")
+                {
+                    AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.PluginsDir, "lang"));
+                    AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"fonts\subtitle_bold.ttf"));
+                    AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\fonts\subtitle_bold.ttf"));
+                }
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\radio_subtitles.luau"));
+            }
+            else if (lower == "meerab_cars.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_cars_ar.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_cars_ar_30.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_cars_ar_40.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_cars_text.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\meerab_cars.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_cars_ar.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_cars_ar_30.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_cars_ar_40.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_cars_text.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, "packs.json"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.EngineRoot, "MeerabCars.log"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.EngineRoot, "MeerabCars.crash"));
+            }
+            else if (lower == "open_carry.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, "open_carry.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_carry_ar.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_carry_ar_29.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\meerab_carry_text.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @".data\open_carry.json"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\open_carry.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\open_carry.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_carry_ar.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_carry_ar_29.png"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\meerab_carry_text.luau"));
+            }
+            else if (lower == "sandevistan.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, "sandevistan"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, @"lib\sandevistan"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\sandevistan.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\sandevistan"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\lib\sandevistan"));
+            }
+            else if (lower == "spidervi.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, "spidervi"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\spidervi.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\spidervi"));
+                string sLib = Path.Combine(FrdPaths.ScriptsDir, "lib");
+                if (Directory.Exists(sLib))
+                {
+                    foreach (string f in Directory.GetFiles(sLib, "spidervi_*"))
+                        AddIfExists(item.CompanionPaths, seen, f);
+                }
+                string mLib = Path.Combine(FrdPaths.ModsDir, @"scripts\lib");
+                if (Directory.Exists(mLib))
+                {
+                    foreach (string f in Directory.GetFiles(mLib, "spidervi_*"))
+                        AddIfExists(item.CompanionPaths, seen, f);
+                }
+            }
+            else if (lower == "leonida_dispatch.luau")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\leonida_dispatch.luau"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\leonida_dispatch"));
+            }
+            else if (lower == "drug_*.luau (vice hustling)")
+            {
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ScriptsDir, "drug_sounds"));
+                AddIfExists(item.CompanionPaths, seen, Path.Combine(FrdPaths.ModsDir, @"scripts\drug_sounds"));
+                if (Directory.Exists(FrdPaths.ScriptsDir))
+                {
+                    foreach (string f in Directory.GetFiles(FrdPaths.ScriptsDir, "drug_*"))
+                        AddIfExists(item.CompanionPaths, seen, f);
+                }
+                string dataDir = Path.Combine(FrdPaths.ScriptsDir, ".data");
+                if (Directory.Exists(dataDir))
+                {
+                    foreach (string f in Directory.GetFiles(dataDir, "drug_*"))
+                        AddIfExists(item.CompanionPaths, seen, f);
+                }
+                string mScripts = Path.Combine(FrdPaths.ModsDir, "scripts");
+                if (Directory.Exists(mScripts))
+                {
+                    foreach (string f in Directory.GetFiles(mScripts, "drug_*"))
+                        AddIfExists(item.CompanionPaths, seen, f);
+                }
+            }
+
+            // Generic stem matching for companion folder & config/log files (e.g. Kerosene.asi -> mods\Kerosene\)
+            if (!string.IsNullOrEmpty(stem) && item.SourceCategory != "Orphan" && !stem.Contains("*"))
+            {
+                string[] searchRoots = new string[] { FrdPaths.ModsDir, FrdPaths.PluginsDir, FrdPaths.ScriptsDir, FrdPaths.EngineRoot };
+                string[] exts = new string[] { ".ini", "-meerab.ini", ".toml", ".json", ".log", "_asi.log", ".crash" };
+                for (int r = 0; r < searchRoots.Length; r++)
+                {
+                    string root = searchRoots[r];
+                    if (!Directory.Exists(root)) continue;
+                    if (root != FrdPaths.EngineRoot)
+                    {
+                        string compDir = Path.Combine(root, stem);
+                        if (Directory.Exists(compDir))
+                        {
+                            AddIfExists(item.CompanionPaths, seen, compDir);
+                            if (root == FrdPaths.ModsDir) claimedModFolders.Add(stem);
+                        }
+                    }
+                    for (int e = 0; e < exts.Length; e++)
+                    {
+                        string cf = Path.Combine(root, stem + exts[e]);
+                        if (File.Exists(cf)) AddIfExists(item.CompanionPaths, seen, cf);
+                    }
+                }
+                string scriptData = Path.Combine(FrdPaths.ScriptsDir, @".data\" + stem + ".json");
+                if (File.Exists(scriptData)) AddIfExists(item.CompanionPaths, seen, scriptData);
+            }
+
+            long bytes = 0;
+            int files = 0;
+            for (int i = 0; i < item.TogglePaths.Count; i++)
+                MeasureTarget(item.TogglePaths[i], ref bytes, ref files);
+            int compFiles = 0;
+            for (int i = 0; i < item.CompanionPaths.Count; i++)
+                MeasureTarget(item.CompanionPaths[i], ref bytes, ref compFiles);
+            item.SizeBytes = bytes;
+            item.CompanionCount = compFiles;
+        }
+
         public static List<ModItemInfo> ScanMods()
         {
             FrdPaths.EnsureDirectories();
             List<ModItemInfo> items = new List<ModItemInfo>();
+            HashSet<string> claimedModFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool hasViceHook = false;
+            bool seenHid = false;
 
-            foreach (string f in Directory.GetFiles(FrdPaths.ModsDir))
+            // 1. Engine Root Proxy DLLs (e.g. Engine\hid.dll for RealCars)
+            string rootHid = Path.Combine(FrdPaths.EngineRoot, "hid.dll");
+            string disProxyHid = Path.Combine(FrdPaths.DisabledModsDir, "_proxy_hid.dll");
+            if (File.Exists(rootHid) || File.Exists(disProxyHid))
             {
-                string fn = Path.GetFileName(f);
-                bool enabled = true;
-                string baseName = fn;
-                if (fn.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                bool en = File.Exists(rootHid);
+                string p = en ? rootHid : disProxyHid;
+                ModItemInfo m = new ModItemInfo
                 {
-                    baseName = fn.Substring(0, fn.Length - 9);
-                    enabled = false;
-                }
-                else if (fn.EndsWith(".off", StringComparison.OrdinalIgnoreCase))
-                {
-                    baseName = fn.Substring(0, fn.Length - 4);
-                    enabled = false;
-                }
-                string ext = Path.GetExtension(baseName).ToLowerInvariant();
-                if (ext != ".dll" && ext != ".asi") continue;
-                if (IsBlockedRuntimeBinary(baseName)) continue;
-
-                if (enabled && string.Equals(baseName, "vicehook.dll", StringComparison.OrdinalIgnoreCase))
-                    hasViceHook = true;
-
-                items.Add(new ModItemInfo
-                {
-                    DisplayName = baseName,
-                    FullPath = f,
-                    Kind = ext == ".asi" ? "ASI" : "DLL",
-                    Enabled = enabled,
-                    SizeBytes = new FileInfo(f).Length
-                });
+                    DisplayName = "hid.dll",
+                    FullPath = p,
+                    Kind = "PROXY DLL",
+                    SourceCategory = "RootProxy",
+                    Enabled = en,
+                    IsArabicCore = false
+                };
+                m.TogglePaths.Add(p);
+                PopulateCompanions(m, claimedModFolders);
+                items.Add(m);
+                seenHid = true;
             }
 
-            if (Directory.Exists(FrdPaths.DisabledModsDir))
+            // 2. Engine\mods & Engine\mods\disabled (.dll, .asi)
+            string[] modDirs = new string[] { FrdPaths.ModsDir, FrdPaths.DisabledModsDir };
+            for (int d = 0; d < modDirs.Length; d++)
             {
-                foreach (string f in Directory.GetFiles(FrdPaths.DisabledModsDir))
+                string dir = modDirs[d];
+                if (!Directory.Exists(dir)) continue;
+                bool dirActive = (d == 0);
+                foreach (string f in Directory.GetFiles(dir))
+                {
+                    string fn = Path.GetFileName(f);
+                    if (!dirActive && fn.StartsWith("_proxy_", StringComparison.OrdinalIgnoreCase)) continue;
+                    bool enabled = dirActive;
+                    string baseName = fn;
+                    if (fn.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                    {
+                        baseName = fn.Substring(0, fn.Length - 9);
+                        enabled = false;
+                    }
+                    else if (fn.EndsWith(".off", StringComparison.OrdinalIgnoreCase))
+                    {
+                        baseName = fn.Substring(0, fn.Length - 4);
+                        enabled = false;
+                    }
+                    string ext = Path.GetExtension(baseName).ToLowerInvariant();
+                    if (ext != ".dll" && ext != ".asi") continue;
+                    if (IsBlockedRuntimeBinary(baseName)) continue;
+                    if (seenHid && string.Equals(baseName, "hid.dll", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(baseName, "hid.dll", StringComparison.OrdinalIgnoreCase)) seenHid = true;
+
+                    if (enabled && string.Equals(baseName, "vicehook.dll", StringComparison.OrdinalIgnoreCase))
+                        hasViceHook = true;
+
+                    ModItemInfo m = new ModItemInfo
+                    {
+                        DisplayName = baseName,
+                        FullPath = f,
+                        Kind = ext == ".asi" ? "ASI" : "DLL",
+                        SourceCategory = "Mods",
+                        Enabled = enabled,
+                        IsArabicCore = IsArabicCoreBinary(baseName)
+                    };
+                    m.TogglePaths.Add(f);
+                    PopulateCompanions(m, claimedModFolders);
+                    items.Add(m);
+                }
+            }
+
+            // 3. Engine\plugins & Engine\plugins\disabled (VISE 1.2 ASI plugins, excluding core vise-luau/vise-vfs)
+            string[] plugDirs = new string[] { FrdPaths.PluginsDir, FrdPaths.DisabledPluginsDir };
+            for (int d = 0; d < plugDirs.Length; d++)
+            {
+                string dir = plugDirs[d];
+                if (!Directory.Exists(dir)) continue;
+                bool enabled = (d == 0);
+                foreach (string f in Directory.GetFiles(dir))
                 {
                     string fn = Path.GetFileName(f);
                     string ext = Path.GetExtension(fn).ToLowerInvariant();
-                    if (ext != ".dll" && ext != ".asi") continue;
-                    if (IsBlockedRuntimeBinary(fn)) continue;
-                    items.Add(new ModItemInfo
+                    if (ext != ".asi" && ext != ".dll") continue;
+                    if (IsCoreVisePlugin(fn) || IsBlockedRuntimeBinary(fn)) continue;
+
+                    ModItemInfo m = new ModItemInfo
                     {
                         DisplayName = fn,
                         FullPath = f,
-                        Kind = ext == ".asi" ? "ASI" : "DLL",
+                        Kind = "VISE ASI",
+                        SourceCategory = "Plugins",
+                        Enabled = enabled,
+                        IsArabicCore = IsArabicCoreBinary(fn)
+                    };
+                    m.TogglePaths.Add(f);
+                    PopulateCompanions(m, claimedModFolders);
+                    items.Add(m);
+                }
+            }
+
+            // 4. Engine\scripts & Engine\scripts\disabled (Top-level VISE Luau gameplay scripts)
+            List<string> activeDrugs = new List<string>();
+            List<string> disabledDrugs = new List<string>();
+            string[] scriptDirs = new string[] { FrdPaths.ScriptsDir, FrdPaths.DisabledScriptsDir };
+            for (int d = 0; d < scriptDirs.Length; d++)
+            {
+                string dir = scriptDirs[d];
+                if (!Directory.Exists(dir)) continue;
+                bool enabled = (d == 0);
+                foreach (string f in Directory.GetFiles(dir, "*.luau"))
+                {
+                    string fn = Path.GetFileName(f);
+                    if (fn.StartsWith("drug_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (enabled) activeDrugs.Add(f); else disabledDrugs.Add(f);
+                        continue;
+                    }
+                    ModItemInfo m = new ModItemInfo
+                    {
+                        DisplayName = fn,
+                        FullPath = f,
+                        Kind = "VISE LUAU",
+                        SourceCategory = "Scripts",
+                        Enabled = enabled,
+                        IsArabicCore = IsArabicCoreBinary(fn)
+                    };
+                    m.TogglePaths.Add(f);
+                    PopulateCompanions(m, claimedModFolders);
+                    items.Add(m);
+                }
+            }
+            if (activeDrugs.Count > 0 || disabledDrugs.Count > 0)
+            {
+                bool drugsEn = activeDrugs.Count > 0;
+                List<string> drugPrimary = drugsEn ? activeDrugs : disabledDrugs;
+                ModItemInfo dm = new ModItemInfo
+                {
+                    DisplayName = "drug_*.luau (Vice Hustling)",
+                    FullPath = drugPrimary[0],
+                    Kind = "VISE LUAU",
+                    SourceCategory = "Scripts",
+                    Enabled = drugsEn,
+                    IsArabicCore = false
+                };
+                for (int i = 0; i < drugPrimary.Count; i++) dm.TogglePaths.Add(drugPrimary[i]);
+                PopulateCompanions(dm, claimedModFolders);
+                items.Add(dm);
+            }
+
+            // 5. Orphan Mod Directories left behind in Engine\mods (whose .dll/.asi no longer exists)
+            if (Directory.Exists(FrdPaths.ModsDir))
+            {
+                foreach (string sub in Directory.GetDirectories(FrdPaths.ModsDir))
+                {
+                    string dirName = Path.GetFileName(sub);
+                    if (string.Equals(dirName, "disabled", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(dirName, "scripts", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (claimedModFolders.Contains(dirName)) continue;
+
+                    long oBytes = 0;
+                    int oFiles = 0;
+                    MeasureTarget(sub, ref oBytes, ref oFiles);
+                    if (oFiles == 0) continue;
+
+                    ModItemInfo orphan = new ModItemInfo
+                    {
+                        DisplayName = dirName + "\\",
+                        FullPath = sub,
+                        Kind = "ORPHAN DIR",
+                        SourceCategory = "Orphan",
                         Enabled = false,
-                        SizeBytes = new FileInfo(f).Length
-                    });
+                        IsArabicCore = false,
+                        SizeBytes = oBytes,
+                        CompanionCount = oFiles
+                    };
+                    orphan.CompanionPaths.Add(sub);
+                    items.Add(orphan);
                 }
             }
 
             for (int i = 0; i < items.Count; i++)
             {
-                if (hasViceHook && items[i].Kind == "ASI")
+                if (hasViceHook && items[i].SourceCategory == "Mods" && items[i].Kind == "ASI")
                     items[i].ViaViceHook = true;
             }
 
             items.Sort(delegate(ModItemInfo a, ModItemInfo b)
             {
                 if (a.Enabled != b.Enabled) return a.Enabled ? -1 : 1;
+                if (a.IsArabicCore != b.IsArabicCore) return a.IsArabicCore ? -1 : 1;
                 return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
             });
             return items;
@@ -2809,12 +3395,14 @@ namespace FrdApp
         {
             FrdPaths.EnsureDirectories();
             string ext = Path.GetExtension(sourceFile).ToLowerInvariant();
-            if (ext == ".dll" || ext == ".asi")
+            if (ext == ".dll" || ext == ".asi" || ext == ".luau")
             {
                 string fn = Path.GetFileName(sourceFile);
                 if (IsBlockedRuntimeBinary(fn))
                     throw new InvalidOperationException("Cannot install core engine runtime DLL as a mod: " + fn);
-                string dst = Path.Combine(FrdPaths.ModsDir, fn);
+                string dstDir = (ext == ".luau") ? FrdPaths.ScriptsDir : FrdPaths.ModsDir;
+                if (ext == ".luau") EnsureViseRuntimeActive();
+                string dst = Path.Combine(dstDir, fn);
                 File.Copy(sourceFile, dst, true);
                 try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
                 return 1;
@@ -2829,7 +3417,7 @@ namespace FrdApp
                     {
                         if (string.IsNullOrEmpty(e.Name)) continue;
                         string entryExt = Path.GetExtension(e.Name).ToLowerInvariant();
-                        if ((entryExt == ".dll" || entryExt == ".asi") && !IsBlockedRuntimeBinary(e.Name))
+                        if ((entryExt == ".dll" || entryExt == ".asi" || entryExt == ".luau") && !IsBlockedRuntimeBinary(e.Name))
                         {
                             string norm = e.FullName.Replace('\\', '/');
                             int slash = norm.LastIndexOf('/');
@@ -2839,7 +3427,7 @@ namespace FrdApp
                         }
                     }
                     if (modRootPrefix == null)
-                        throw new InvalidOperationException("ZIP archive does not contain any .dll or .asi mod files.");
+                        throw new InvalidOperationException("ZIP archive does not contain any .dll, .asi, or .luau mod files.");
 
                     string modsRootFull = Path.GetFullPath(FrdPaths.ModsDir).TrimEnd('\\') + "\\";
                     foreach (ZipArchiveEntry e in zip.Entries)
@@ -2864,12 +3452,12 @@ namespace FrdApp
                         if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
                         e.ExtractToFile(dst, true);
                         try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
-                        if (entryExt == ".dll" || entryExt == ".asi")
+                        if (entryExt == ".dll" || entryExt == ".asi" || entryExt == ".luau")
                             installed++;
                     }
                 }
                 if (installed == 0)
-                    throw new InvalidOperationException("ZIP archive does not contain any .dll or .asi mod files.");
+                    throw new InvalidOperationException("ZIP archive does not contain any .dll, .asi, or .luau mod files.");
                 return installed;
             }
             throw new InvalidOperationException("Unsupported mod package format: " + ext);
@@ -2877,31 +3465,96 @@ namespace FrdApp
 
         public static void ToggleMod(ModItemInfo item)
         {
-            if (item == null || !File.Exists(item.FullPath)) return;
+            if (item == null || item.SourceCategory == "Orphan") return;
             FrdPaths.EnsureDirectories();
-            if (item.Enabled)
+
+            if (item.SourceCategory == "RootProxy")
             {
-                string dst = Path.Combine(FrdPaths.DisabledModsDir, item.DisplayName);
-                if (File.Exists(dst)) File.Delete(dst);
-                File.Move(item.FullPath, dst);
+                string rootPath = Path.Combine(FrdPaths.EngineRoot, item.DisplayName);
+                string disPath = Path.Combine(FrdPaths.DisabledModsDir, "_proxy_" + item.DisplayName);
+                string dupModPath = Path.Combine(FrdPaths.ModsDir, item.DisplayName);
+                string dupDisPath = Path.Combine(FrdPaths.DisabledModsDir, item.DisplayName);
+                int dummy = 0;
+                SafeDeleteFile(dupModPath, ref dummy);
+                SafeDeleteFile(dupDisPath, ref dummy);
+
+                if (item.Enabled && File.Exists(rootPath))
+                {
+                    if (File.Exists(disPath)) File.Delete(disPath);
+                    File.Move(rootPath, disPath);
+                }
+                else if (!item.Enabled && File.Exists(disPath))
+                {
+                    if (File.Exists(rootPath)) File.Delete(rootPath);
+                    File.Move(disPath, rootPath);
+                }
+                return;
             }
-            else
+
+            string activeDir = FrdPaths.ModsDir;
+            string disabledDir = FrdPaths.DisabledModsDir;
+            if (item.SourceCategory == "Plugins")
             {
-                string dst = Path.Combine(FrdPaths.ModsDir, item.DisplayName);
+                activeDir = FrdPaths.PluginsDir;
+                disabledDir = FrdPaths.DisabledPluginsDir;
+                if (!item.Enabled) EnsureViseRuntimeActive();
+            }
+            else if (item.SourceCategory == "Scripts")
+            {
+                activeDir = FrdPaths.ScriptsDir;
+                disabledDir = FrdPaths.DisabledScriptsDir;
+                if (!item.Enabled) EnsureViseRuntimeActive();
+            }
+
+            string targetDir = item.Enabled ? disabledDir : activeDir;
+            for (int i = 0; i < item.TogglePaths.Count; i++)
+            {
+                string src = item.TogglePaths[i];
+                if (!File.Exists(src)) continue;
+                string fn = Path.GetFileName(src);
+                if (fn.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                    fn = fn.Substring(0, fn.Length - 9);
+                else if (fn.EndsWith(".off", StringComparison.OrdinalIgnoreCase))
+                    fn = fn.Substring(0, fn.Length - 4);
+
+                string dst = Path.Combine(targetDir, fn);
                 if (File.Exists(dst)) File.Delete(dst);
-                File.Move(item.FullPath, dst);
+                File.Move(src, dst);
+
+                if (item.SourceCategory == "Scripts")
+                {
+                    int dummy = 0;
+                    SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\" + fn), ref dummy);
+                }
             }
         }
 
-        public static void DeleteMod(ModItemInfo item)
+        public static int DeleteMod(ModItemInfo item)
         {
-            if (item == null || !File.Exists(item.FullPath)) return;
-            try
+            if (item == null) return 0;
+            if (item.IsArabicCore) BackupCoreArabicAndViseIfPresent();
+
+            int deleted = 0;
+            for (int i = 0; i < item.TogglePaths.Count; i++)
+                SafeDeleteFile(item.TogglePaths[i], ref deleted);
+
+            for (int i = 0; i < item.CompanionPaths.Count; i++)
             {
-                File.SetAttributes(item.FullPath, FileAttributes.Normal);
-                File.Delete(item.FullPath);
+                string cp = item.CompanionPaths[i];
+                if (Directory.Exists(cp)) SafeDeleteDir(cp, ref deleted);
+                else if (File.Exists(cp)) SafeDeleteFile(cp, ref deleted);
             }
-            catch { }
+
+            if (!string.IsNullOrEmpty(item.FullPath))
+            {
+                if (Directory.Exists(item.FullPath)) SafeDeleteDir(item.FullPath, ref deleted);
+                else if (File.Exists(item.FullPath)) SafeDeleteFile(item.FullPath, ref deleted);
+            }
+
+            PruneEmptyDirectories(FrdPaths.ModsDir);
+            PruneEmptyDirectories(FrdPaths.PluginsDir);
+            PruneEmptyDirectories(FrdPaths.ScriptsDir);
+            return deleted;
         }
 
         public static List<ModPackInfo> ScanModLibrary()
@@ -2942,9 +3595,12 @@ namespace FrdApp
             if (pack == null || !File.Exists(pack.ZipPath))
                 throw new FileNotFoundException("Mod package not found.");
             FrdPaths.EnsureDirectories();
+            EnsureViseRuntimeActive();
+
             int count = 0;
             string modsFull = Path.GetFullPath(FrdPaths.ModsDir).TrimEnd('\\') + "\\";
             string scriptsFull = Path.GetFullPath(FrdPaths.ScriptsDir).TrimEnd('\\') + "\\";
+            string pluginsFull = Path.GetFullPath(FrdPaths.PluginsDir).TrimEnd('\\') + "\\";
 
             using (ZipArchive zip = ZipFile.OpenRead(pack.ZipPath))
             {
@@ -2954,40 +3610,41 @@ namespace FrdApp
                     string norm = e.FullName.Replace('\\', '/').TrimStart('/');
                     if (norm.Contains("..")) continue;
 
-                    // Strip top-level <modname>/ and optional files/ prefix
                     int slash1 = norm.IndexOf('/');
                     string sub = slash1 >= 0 ? norm.Substring(slash1 + 1) : norm;
                     if (sub.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
                         sub = sub.Substring(6);
 
+                    if (sub.StartsWith("licenses/", StringComparison.OrdinalIgnoreCase)
+                        || sub.StartsWith("vise/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
                     string ext = Path.GetExtension(e.Name).ToLowerInvariant();
                     if (ext == ".exe" || IsBlockedRuntimeBinary(e.Name)) continue;
 
+                    // Remove any disabled counterpart when re-injecting
+                    int dummy = 0;
+                    SafeDeleteFile(Path.Combine(FrdPaths.DisabledPluginsDir, e.Name), ref dummy);
+                    SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, e.Name), ref dummy);
+                    SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, e.Name), ref dummy);
+
                     string dst;
-                    if (sub.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(e.Name, "hid.dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "_proxy_hid.dll"), ref dummy);
+                        dst = Path.Combine(FrdPaths.EngineRoot, "hid.dll");
+                    }
+                    else if (sub.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
                     {
                         string rel = sub.Substring(8).Replace('/', '\\');
                         dst = Path.GetFullPath(Path.Combine(FrdPaths.ScriptsDir, rel));
                         if (!dst.StartsWith(scriptsFull, StringComparison.OrdinalIgnoreCase)) continue;
-                        // Also mirror to mods\scripts for loaders reading from mods
-                        string mirror = Path.GetFullPath(Path.Combine(Path.Combine(FrdPaths.ModsDir, "scripts"), rel));
-                        if (mirror.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase))
-                        {
-                            string mDir = Path.GetDirectoryName(mirror);
-                            if (!string.IsNullOrEmpty(mDir)) Directory.CreateDirectory(mDir);
-                            e.ExtractToFile(mirror, true);
-                        }
                     }
                     else if (sub.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase))
                     {
                         string rel = sub.Substring(8).Replace('/', '\\');
                         dst = Path.GetFullPath(Path.Combine(FrdPaths.PluginsDir, rel));
-                        string pluginsFull = Path.GetFullPath(FrdPaths.PluginsDir).TrimEnd('\\') + "\\";
                         if (!dst.StartsWith(pluginsFull, StringComparison.OrdinalIgnoreCase)) continue;
-                    }
-                    else if (sub.StartsWith("licenses/", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
                     }
                     else
                     {
@@ -3005,26 +3662,335 @@ namespace FrdApp
             return count;
         }
 
+        public static int UninstallLibraryPack(ModPackInfo pack)
+        {
+            if (pack == null) return 0;
+            return UninstallLibraryPackByKey(pack.PackKey, pack.ZipPath);
+        }
+
+        public static int UninstallLibraryPackByKey(string packKey, string zipPath)
+        {
+            FrdPaths.EnsureDirectories();
+            string k = (packKey ?? "").Trim().ToLowerInvariant();
+            if (k == "vise") BackupCoreArabicAndViseIfPresent();
+
+            int deleted = 0;
+
+            // 1. Exact archive entry removal across active, disabled, and legacy mirror folders
+            if (!string.IsNullOrEmpty(zipPath) && File.Exists(zipPath))
+            {
+                try
+                {
+                    string modsFull = Path.GetFullPath(FrdPaths.ModsDir).TrimEnd('\\') + "\\";
+                    string scriptsFull = Path.GetFullPath(FrdPaths.ScriptsDir).TrimEnd('\\') + "\\";
+                    string pluginsFull = Path.GetFullPath(FrdPaths.PluginsDir).TrimEnd('\\') + "\\";
+
+                    using (ZipArchive zip = ZipFile.OpenRead(zipPath))
+                    {
+                        foreach (ZipArchiveEntry e in zip.Entries)
+                        {
+                            if (string.IsNullOrEmpty(e.Name)) continue;
+                            string norm = e.FullName.Replace('\\', '/').TrimStart('/');
+                            if (norm.Contains("..")) continue;
+
+                            int slash1 = norm.IndexOf('/');
+                            string sub = slash1 >= 0 ? norm.Substring(slash1 + 1) : norm;
+                            if (sub.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+                                sub = sub.Substring(6);
+
+                            if (sub.StartsWith("licenses/", StringComparison.OrdinalIgnoreCase)
+                                || sub.StartsWith("vise/", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            if (IsBlockedRuntimeBinary(e.Name) || IsCoreVisePlugin(e.Name)) continue;
+                            if (k != "vise" && IsProtectedViseScriptLib(e.Name)) continue;
+
+                            if (string.Equals(e.Name, "hid.dll", StringComparison.OrdinalIgnoreCase))
+                            {
+                                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "hid.dll"), ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "hid.dll"), ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "hid.dll"), ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "_proxy_hid.dll"), ref deleted);
+                                continue;
+                            }
+
+                            if (sub.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string rel = sub.Substring(8).Replace('/', '\\');
+                                string dst = Path.GetFullPath(Path.Combine(FrdPaths.ScriptsDir, rel));
+                                if (dst.StartsWith(scriptsFull, StringComparison.OrdinalIgnoreCase))
+                                    SafeDeleteFile(dst, ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, e.Name), ref deleted);
+                                SafeDeleteFile(Path.Combine(Path.Combine(FrdPaths.ModsDir, "scripts"), rel), ref deleted);
+                            }
+                            else if (sub.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string rel = sub.Substring(8).Replace('/', '\\');
+                                string dst = Path.GetFullPath(Path.Combine(FrdPaths.PluginsDir, rel));
+                                if (dst.StartsWith(pluginsFull, StringComparison.OrdinalIgnoreCase))
+                                    SafeDeleteFile(dst, ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.DisabledPluginsDir, e.Name), ref deleted);
+                            }
+                            else
+                            {
+                                string dst = Path.GetFullPath(Path.Combine(FrdPaths.ModsDir, sub.Replace('/', '\\')));
+                                if (dst.StartsWith(modsFull, StringComparison.OrdinalIgnoreCase))
+                                    SafeDeleteFile(dst, ref deleted);
+                                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, e.Name), ref deleted);
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Deterministic deep clean of companion folders, runtime data, and logs per PackKey
+            if (k == "police")
+            {
+                foreach (string dir in new string[] { FrdPaths.PluginsDir, FrdPaths.DisabledPluginsDir })
+                    if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "leonida_*")) SafeDeleteFile(f, ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "leonida_dispatch.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\leonida_dispatch.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, @"scripts\leonida_dispatch"), ref deleted);
+            }
+            else if (k == "sande")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "sandevistan.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "sandevistan.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ScriptsDir, "sandevistan"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ScriptsDir, @"lib\sandevistan"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\sandevistan.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, @"scripts\sandevistan"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, @"scripts\lib\sandevistan"), ref deleted);
+            }
+            else if (k == "spider")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "spidervi.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "spidervi.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ScriptsDir, "spidervi"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\spidervi.luau"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, @"scripts\spidervi"), ref deleted);
+                string sLib = Path.Combine(FrdPaths.ScriptsDir, "lib");
+                if (Directory.Exists(sLib)) foreach (string f in Directory.GetFiles(sLib, "spidervi_*")) SafeDeleteFile(f, ref deleted);
+                string mLib = Path.Combine(FrdPaths.ModsDir, @"scripts\lib");
+                if (Directory.Exists(mLib)) foreach (string f in Directory.GetFiles(mLib, "spidervi_*")) SafeDeleteFile(f, ref deleted);
+            }
+            else if (k == "hustle")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.PluginsDir, "drug-inv.asi"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledPluginsDir, "drug-inv.asi"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ScriptsDir, "drug_sounds"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, @"scripts\drug_sounds"), ref deleted);
+                foreach (string dir in new string[] { FrdPaths.ScriptsDir, FrdPaths.DisabledScriptsDir, Path.Combine(FrdPaths.ScriptsDir, ".data"), Path.Combine(FrdPaths.ModsDir, "scripts") })
+                    if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "drug_*")) SafeDeleteFile(f, ref deleted);
+            }
+            else if (k == "carry")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "open_carry.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "open_carry.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "open_carry.png"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, @".data\open_carry.json"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\open_carry.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\open_carry.png"), ref deleted);
+                foreach (string dir in new string[] { Path.Combine(FrdPaths.ScriptsDir, "lib"), Path.Combine(FrdPaths.ModsDir, @"scripts\lib") })
+                    if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "meerab_carry_*")) SafeDeleteFile(f, ref deleted);
+            }
+            else if (k == "cars")
+            {
+                foreach (string fn in new string[] { "meerab_plates.asi", "meerab_room.asi", "meerab_log.asi" })
+                {
+                    SafeDeleteFile(Path.Combine(FrdPaths.PluginsDir, fn), ref deleted);
+                    SafeDeleteFile(Path.Combine(FrdPaths.DisabledPluginsDir, fn), ref deleted);
+                }
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "meerab_cars.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "meerab_cars.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\meerab_cars.luau"), ref deleted);
+                foreach (string dir in new string[] { Path.Combine(FrdPaths.ScriptsDir, "lib"), Path.Combine(FrdPaths.ModsDir, @"scripts\lib") })
+                    if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "meerab_cars_*")) SafeDeleteFile(f, ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "packs.json"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "vise"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "MeerabCars.log"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "MeerabCars.crash"), ref deleted);
+            }
+            else if (k == "realcars")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "_proxy_hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.CoreModBackupDir, "paused_hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "CHANGES.txt"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "LICENSE.txt"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "Meerab"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"), ref deleted);
+            }
+            else if (k == "fightar")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "MeerabFightClub.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledModsDir, "MeerabFightClub.dll"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "FightClub"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "MeerabFightClub.log"), ref deleted);
+            }
+            else if (k == "shopsar")
+            {
+                SafeDeleteDir(Path.Combine(FrdPaths.PluginsDir, "ExtendedShops"), ref deleted);
+            }
+            else if (k == "subs")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.PluginsDir, "radio_subtitles.asi"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledPluginsDir, "radio_subtitles.asi"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.PluginsDir, "radio_subtitles.ini"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.PluginsDir, "radio_subtitles_asi.log"), ref deleted);
+                SafeDeleteDir(Path.Combine(FrdPaths.PluginsDir, "lang"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, "radio_subtitles.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.DisabledScriptsDir, "radio_subtitles.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\radio_subtitles.luau"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, @"fonts\subtitle_bold.ttf"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\fonts\subtitle_bold.ttf"), ref deleted);
+            }
+            else if (k == "vise")
+            {
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_la.ttf"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\fonts\meerab_ar.ttf"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, @"scripts\fonts\meerab_la.ttf"), ref deleted);
+            }
+
+            PruneEmptyDirectories(FrdPaths.ModsDir);
+            PruneEmptyDirectories(FrdPaths.PluginsDir);
+            PruneEmptyDirectories(FrdPaths.ScriptsDir);
+            return deleted;
+        }
+
         public static bool IsLibraryPackInstalled(ModPackInfo pack)
         {
             if (pack == null) return false;
             string k = (pack.PackKey ?? "").ToLowerInvariant();
-            if (k == "subs") return File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv"));
+            if (k == "subs") return File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv")) && (File.Exists(Path.Combine(FrdPaths.PluginsDir, "radio_subtitles.asi")) || File.Exists(Path.Combine(FrdPaths.DisabledPluginsDir, "radio_subtitles.asi")));
             if (k == "shopsar") return File.Exists(Path.Combine(FrdPaths.PluginsDir, @"ExtendedShops\languages\ar.po"));
             if (k == "fightar") return Directory.Exists(Path.Combine(FrdPaths.ModsDir, @"FightClub\ui\meerab"));
-            if (k == "cars") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "meerab_plates.asi"));
-            if (k == "carry") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "open_carry.luau"));
+            if (k == "cars") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "meerab_plates.asi")) || File.Exists(Path.Combine(FrdPaths.DisabledPluginsDir, "meerab_plates.asi"));
+            if (k == "carry") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "open_carry.luau")) || File.Exists(Path.Combine(FrdPaths.DisabledScriptsDir, "open_carry.luau"));
             if (k == "vise") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf"));
-            if (k == "police") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch.luau"));
-            if (k == "sande") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "sandevistan.luau"));
-            if (k == "spider") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"lib\spidervi_core.luau"));
-            if (k == "hustle") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "drug-inv.asi"));
-            if (k == "realcars") return File.Exists(Path.Combine(FrdPaths.ModsDir, "hid.dll")) || File.Exists(Path.Combine(FrdPaths.EngineRoot, "realcars-loader.log"));
+            if (k == "police") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "leonida_dispatch.luau")) || File.Exists(Path.Combine(FrdPaths.DisabledScriptsDir, "leonida_dispatch.luau"));
+            if (k == "sande") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "sandevistan.luau")) || File.Exists(Path.Combine(FrdPaths.DisabledScriptsDir, "sandevistan.luau"));
+            if (k == "spider") return File.Exists(Path.Combine(FrdPaths.ScriptsDir, "spidervi.luau")) || File.Exists(Path.Combine(FrdPaths.DisabledScriptsDir, "spidervi.luau")) || File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"lib\spidervi_core.luau"));
+            if (k == "hustle") return File.Exists(Path.Combine(FrdPaths.PluginsDir, "drug-inv.asi")) || File.Exists(Path.Combine(FrdPaths.DisabledPluginsDir, "drug-inv.asi")) || File.Exists(Path.Combine(FrdPaths.ScriptsDir, "drug_menu.luau"));
+            if (k == "realcars") return File.Exists(Path.Combine(FrdPaths.EngineRoot, "hid.dll")) || File.Exists(Path.Combine(FrdPaths.ModsDir, "hid.dll")) || File.Exists(Path.Combine(FrdPaths.DisabledModsDir, "_proxy_hid.dll"));
             return false;
+        }
+
+        public static int CleanOrphanModFiles()
+        {
+            FrdPaths.EnsureDirectories();
+            int cleaned = 0;
+
+            // Remove legacy duplicate mirrors & stray proxy copies inside Engine\mods
+            SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "scripts"), ref cleaned);
+            SafeDeleteDir(Path.Combine(FrdPaths.ModsDir, "vise"), ref cleaned);
+            SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "xinput1_4.dll"), ref cleaned);
+            SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "vise.ini"), ref cleaned);
+            SafeDeleteFile(Path.Combine(FrdPaths.ModsDir, "vise-bundle.json"), ref cleaned);
+
+            // Remove any orphan mod folders detected by ScanMods
+            List<ModItemInfo> scanned = ScanMods();
+            for (int i = 0; i < scanned.Count; i++)
+            {
+                if (scanned[i].SourceCategory == "Orphan")
+                    SafeDeleteDir(scanned[i].FullPath, ref cleaned);
+            }
+
+            // Sweep mod .log and .crash clutter across Engine, mods, and plugins
+            string[] logRoots = new string[] { FrdPaths.ModsDir, FrdPaths.PluginsDir };
+            for (int r = 0; r < logRoots.Length; r++)
+            {
+                if (!Directory.Exists(logRoots[r])) continue;
+                foreach (string f in Directory.GetFiles(logRoots[r], "*.log")) SafeDeleteFile(f, ref cleaned);
+                foreach (string f in Directory.GetFiles(logRoots[r], "*.crash")) SafeDeleteFile(f, ref cleaned);
+            }
+            string[] rootLogs = new string[] { "MeerabCars.crash", "MeerabCars.log", "realcars-loader.log", "vise.log", "gtavi_ar.log" };
+            for (int i = 0; i < rootLogs.Length; i++)
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, rootLogs[i]), ref cleaned);
+
+            PruneEmptyDirectories(FrdPaths.ModsDir);
+            PruneEmptyDirectories(FrdPaths.PluginsDir);
+            PruneEmptyDirectories(FrdPaths.ScriptsDir);
+            return cleaned;
+        }
+
+        public static int RemoveBulkMods(bool keepArabicCore)
+        {
+            FrdPaths.EnsureDirectories();
+            BackupCoreArabicAndViseIfPresent();
+            int deleted = 0;
+
+            if (keepArabicCore)
+            {
+                // 1. Uninstall all non-Arabic gameplay/car/menu packs cleanly
+                string[] addonKeys = new string[] { "police", "sande", "spider", "hustle", "realcars", "carry", "fightar" };
+                List<ModPackInfo> lib = ScanModLibrary();
+                for (int k = 0; k < addonKeys.Length; k++)
+                {
+                    string zip = null;
+                    for (int i = 0; i < lib.Count; i++)
+                        if (string.Equals(lib[i].PackKey, addonKeys[k], StringComparison.OrdinalIgnoreCase)) zip = lib[i].ZipPath;
+                    deleted += UninstallLibraryPackByKey(addonKeys[k], zip);
+                }
+
+                // 2. Delete all non-Arabic items (Kerosene, DriveHUD, custom DLL/ASI/LUAU, and orphans)
+                List<ModItemInfo> items = ScanMods();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (!items[i].IsArabicCore)
+                        deleted += DeleteMod(items[i]);
+                }
+
+                // 3. Re-enable any disabled core Arabic modules so story/world translation works cleanly
+                string[] arMods = new string[] { "MeerabArabic.dll", "MeerabNative-room.dll", "ViceHook.dll" };
+                for (int i = 0; i < arMods.Length; i++)
+                {
+                    string dis = Path.Combine(FrdPaths.DisabledModsDir, arMods[i]);
+                    string act = Path.Combine(FrdPaths.ModsDir, arMods[i]);
+                    string bk = Path.Combine(FrdPaths.CoreModBackupDir, arMods[i]);
+                    if (!File.Exists(act))
+                    {
+                        if (File.Exists(dis)) File.Move(dis, act);
+                        else if (File.Exists(bk)) File.Copy(bk, act, true);
+                    }
+                }
+                EnsureViseRuntimeActive();
+                deleted += CleanOrphanModFiles();
+            }
+            else
+            {
+                // 100% Pure Vanilla Mode: remove all mods, plugins, scripts, and sideloaded proxy DLLs
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "hid.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.EngineRoot, "xinput1_4.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.CoreModBackupDir, "paused_xinput1_4.dll"), ref deleted);
+                SafeDeleteFile(Path.Combine(FrdPaths.CoreModBackupDir, "paused_hid.dll"), ref deleted);
+
+                string[] wipeDirs = new string[] { FrdPaths.ModsDir, FrdPaths.PluginsDir, FrdPaths.ScriptsDir };
+                for (int d = 0; d < wipeDirs.Length; d++)
+                {
+                    if (!Directory.Exists(wipeDirs[d])) continue;
+                    foreach (string f in Directory.GetFiles(wipeDirs[d]))
+                        SafeDeleteFile(f, ref deleted);
+                    foreach (string sub in Directory.GetDirectories(wipeDirs[d]))
+                        SafeDeleteDir(sub, ref deleted);
+                }
+
+                FrdPaths.EnsureDirectories();
+                deleted += CleanOrphanModFiles();
+            }
+
+            return deleted;
         }
 
         public static int InjectAllLibraryPacks()
         {
+            EnsureViseRuntimeActive();
             List<ModPackInfo> packs = ScanModLibrary();
             int total = 0;
             for (int i = 0; i < packs.Count; i++)
@@ -3101,19 +4067,38 @@ namespace FrdApp
             int n = 0;
             if (File.Exists(Path.Combine(FrdPaths.ModsDir, "MeerabArabic.dll")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "gtavi_ar_dict.bin"))) n++;
             if (File.Exists(Path.Combine(FrdPaths.EngineRoot, "gtavi_ar_font.cfx"))) n++;
-            if (File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.PluginsDir, @"lang\ar-SA.tsv")) && File.Exists(Path.Combine(FrdPaths.PluginsDir, "radio_subtitles.asi"))) n++;
             if (File.Exists(Path.Combine(FrdPaths.PluginsDir, @"ExtendedShops\languages\ar.po"))) n++;
             if (Directory.Exists(Path.Combine(FrdPaths.ModsDir, @"FightClub\ui\meerab"))) n++;
             if (File.Exists(Path.Combine(FrdPaths.PluginsDir, "meerab_plates.asi"))) n++;
-            if (File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "vise_core.dll"))) n++;
+            if (File.Exists(Path.Combine(FrdPaths.ScriptsDir, @"fonts\meerab_ar.ttf")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "vise_core.dll")) && File.Exists(Path.Combine(FrdPaths.EngineRoot, "xinput1_4.dll"))) n++;
             return n;
         }
 
         public static int RepairAllArabicLocalizationPacks()
         {
             SyncArabicFilesAndRtl(true);
-            List<ModPackInfo> packs = FrdMods.ScanModLibrary();
+            FrdMods.EnsureViseRuntimeActive();
+
             int total = 0;
+            string[] coreAr = new string[] { "MeerabArabic.dll", "MeerabNative-room.dll", "ViceHook.dll", "ViceHook.ini" };
+            for (int i = 0; i < coreAr.Length; i++)
+            {
+                string act = Path.Combine(FrdPaths.ModsDir, coreAr[i]);
+                string dis = Path.Combine(FrdPaths.DisabledModsDir, coreAr[i]);
+                string bk = Path.Combine(FrdPaths.CoreModBackupDir, coreAr[i]);
+                try
+                {
+                    if (!File.Exists(act))
+                    {
+                        if (File.Exists(dis)) { File.Move(dis, act); total++; }
+                        else if (File.Exists(bk)) { File.Copy(bk, act, true); total++; }
+                    }
+                }
+                catch { }
+            }
+
+            List<ModPackInfo> packs = FrdMods.ScanModLibrary();
             string[] arKeys = new string[] { "vise", "subs", "shopsar", "fightar", "cars", "carry" };
             for (int k = 0; k < arKeys.Length; k++)
             {
